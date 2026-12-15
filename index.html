@@ -95,7 +95,7 @@ function defaults(){
 }
 let S;
 try{S=Object.assign(defaults(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=defaults()}
-const U={workout:null,present:null,sel:null,sheet:null,open:null,sync:''};
+const U={workout:null,present:null,sel:null,sheet:null,reps:null,open:null,sync:''};
 function save(cfgChanged){if(cfgChanged)S.cfgDirty=true;localStorage.setItem(KEY,JSON.stringify(S));if(cfgChanged)later()}
 const P=id=>S.people.find(p=>p.id===id), E=id=>S.exercises.find(e=>e.id===id);
 const wOf=(pid,exId)=>+(S.weights[pid]&&S.weights[pid][exId])||0;
@@ -239,12 +239,12 @@ function vSession(){
   return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
   <div class="chips scroll">${chips}</div>${hero}
   <h2>Rotation, heaviest first</h2>${list}${tp}
-  <p class="mut sm" style="text-align:center">Tap a circle to log a set. Tap it again for fewer reps. Tap a weight to change it.</p>`;
+  <p class="mut sm" style="text-align:center">Tap a circle to log a set at the target. Tap it again to enter the reps you actually did. Tap a weight to change it.</p>`;
 }
 function bubbles(r,ex,sets){
   const a=sets[r.pid]||[];let h='';
   for(let j=0;j<ex.sets;j++){const v=a[j];
-    h+=`<button class="set ${v==null?(j===a.length?'next':''):(v<ex.reps?'low':'ok')}" data-act="set" data-pid="${r.pid}" data-j="${j}">${v==null?ex.reps:v}</button>`}
+    h+=`<button class="set ${v==null?(j===a.length?'next':''):(v<ex.reps?'low':'ok')}" style="${v>ex.reps?'box-shadow:0 0 0 3px #fff inset':''}" data-act="set" data-pid="${r.pid}" data-j="${j}">${v==null?ex.reps:v}</button>`}
   return h;
 }
 V.people=()=>`<h1>Crew</h1>
@@ -294,6 +294,12 @@ function render(){
       <div class="adj"><button data-act="wAdj" data-d="${-st[0]}">−${st[0]}</button><button data-act="wAdj" data-d="${-st[1]}">−${st[1]}</button><button data-act="wAdj" data-d="${st[1]}">+${st[1]}</button><button data-act="wAdj" data-d="${st[0]}">+${st[0]}</button></div>
       <input id="wIn" inputmode="decimal" value="${sh.val||''}" placeholder="Weight in ${unit()}" style="font-size:28px;font-weight:800;text-align:center;padding:14px">
       <div style="height:12px"></div><button class="btn" data-act="wDone">Save weight</button></div></div>`;
+  }else if(U.reps){const rp=U.reps,p=P(rp.pid),e=E(S.session.cur);
+    $('#ov').innerHTML=`<div class="ov" data-act="rClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)} · set ${rp.j+1} · target ${e.reps}</div><div class="name">${esc(p.name)}: reps done</div>
+      <div class="row" style="margin:14px 0"><button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="-1">−</button>
+      <input id="rIn" inputmode="numeric" value="${rp.val}" style="font-size:34px;font-weight:800;text-align:center;padding:10px">
+      <button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="1">+</button></div>
+      <button class="btn" data-act="rDone">Save reps</button><button class="btn danger" data-act="rClear">Clear this set</button></div></div>`;
   }else $('#ov').innerHTML='';
 }
 
@@ -310,10 +316,12 @@ const A={
   set(d){const s=S.session,ex=E(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
     if(j>a.length)return;
     if(j===a.length){a.push(ex.reps);U.sel=null}
-    else if(a[j]>0)a[j]--;
-    else if(j===a.length-1)a.pop();
-    else a[j]=ex.reps;
+    else U.reps={pid:d.pid,j,val:a[j]};
     save();render()},
+  rAdj(d){U.reps.val=Math.max(0,(parseInt($('#rIn').value)||0)+ +d.d);render()},
+  rClose(){U.reps=null;render()},
+  rDone(){const rp=U.reps;S.session.sets[S.session.cur][rp.pid][rp.j]=Math.max(0,parseInt($('#rIn').value)||0);U.reps=null;save();render()},
+  rClear(){const rp=U.reps;S.session.sets[S.session.cur][rp.pid].splice(rp.j,1);U.reps=null;save();render()},
   wEdit(d){U.sheet={pid:d.pid,exId:S.session.cur,val:wOf(d.pid,S.session.cur)};render()},
   wAdj(d){const v=parseFloat($('#wIn').value)||0;U.sheet.val=Math.max(0,v+ +d.d);render()},
   wClose(){U.sheet=null;render()},
