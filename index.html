@@ -39,7 +39,7 @@ input{font:inherit;font-size:16px;color:var(--tx);background:var(--card2);border
 input:focus{border-color:var(--acc)}
 label.f{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .hero{background:linear-gradient(160deg,#1d2129,#14171c);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:12px}
 .tag{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--acc)}
 .big{font-size:46px;font-weight:800;letter-spacing:-.03em;line-height:1}
@@ -88,7 +88,7 @@ const BAR={lb:45,kg:20};
 const COL=['#4c8dff','#f5c542','#3ccf7a','#e8eaee','#ff6b6b','#9aa3b2','#c58bff'];
 
 function defaults(){
-  const ex=[['Squat',3,8],['Bench Press',3,8],['Deadlift',3,5],['Overhead Press',3,8],['Barbell Row',3,8]].map(([name,sets,reps])=>({id:uid(),name,bar:45,sets,reps}));
+  const ex=[['Squat',3,8],['Bench Press',3,8],['Deadlift',3,5],['Overhead Press',3,8],['Barbell Row',3,8]].map(([name,sets,reps])=>({id:uid(),name,bar:45,sets,reps,pl:true}));
   return {settings:{unit:'lb',plates:PLATES.lb.map(p=>p.slice()),syncUrl:''},people:[],exercises:ex,
     workouts:[{id:uid(),name:'Day A',ex:[ex[0].id,ex[1].id,ex[4].id]},{id:uid(),name:'Day B',ex:[ex[2].id,ex[3].id]}],
     weights:{},session:null,history:[],queue:[],cfgTs:0,cfgDirty:false,needInit:false,tab:'today'};
@@ -103,6 +103,11 @@ function useDefaultSheet(){
   if(!S.settings.syncUrl){S.settings.syncUrl=SHEET_URL;S.needInit=true}
 }
 useDefaultSheet();
+function migrate(){S.exercises.forEach(e=>{if(e.pl==null)e.pl=e.bar>0})}
+migrate();
+const rng=e=>e.top>e.reps?e.reps+'–'+e.top:String(e.reps);   // "6–10" or "8"
+const tapReps=e=>e.top>e.reps?e.top:e.reps;                    // what one tap logs
+const wk=()=>Math.min(Math.max(1,S.settings.week||1),S.program.weeks.length);
 const U={workout:null,present:null,sel:null,sheet:null,reps:null,open:null,sync:''};
 function save(cfgChanged){if(cfgChanged)S.cfgDirty=true;localStorage.setItem(KEY,JSON.stringify(S));if(cfgChanged)later()}
 const P=id=>S.people.find(p=>p.id===id), E=id=>S.exercises.find(e=>e.id===id);
@@ -162,9 +167,9 @@ function changeTxt(r,b){
   return t.length?t.join(', ')+' per side':'no plate change';
 }
 function lifters(ex){return S.session.present.map(P).filter(Boolean).map(p=>({pid:p.id,name:p.name,w:wOf(p.id,ex.id)})).sort((a,b)=>b.w-a.w)}
-function rowsFor(ex){const l=lifters(ex);return ex.bar>0?plan(l,ex.bar):{rows:l.map(x=>({...x,pull:[],add:[],stack:[],actual:x.w})),moved:0}}
+function rowsFor(ex){const l=lifters(ex);return ex.pl?plan(l,ex.bar):{rows:l.map(x=>({...x,pull:[],add:[],stack:[],actual:x.w})),moved:0}}
 function tips(ex){
-  if(!(ex.bar>0))return[];
+  if(!ex.pl)return[];
   const l=lifters(ex);if(l.length<2)return[];
   const base=plan(l,ex.bar).moved,min=Math.min(...S.settings.plates.map(p=>p[0]).filter(w=>w>0)),step=2*min,out=[];
   for(const p of l){
@@ -198,11 +203,14 @@ const V={};
 V.today=()=>S.session?vSession():vStart();
 function vStart(){
   if(!S.people.length)return `<h1>Barbell Math</h1><div class="card empty"><p>Add the people you lift with and their weights to get started.</p><button class="btn" data-act="tab" data-t="people">Add your crew</button></div>`;
-  if(!S.workouts.some(w=>w.id===U.workout))U.workout=S.workouts[0]?S.workouts[0].id:null;
+  const pw=S.program&&S.program.weeks&&S.program.weeks.length?S.program.weeks[wk()-1]:null;
+  const vis=S.workouts.filter(w=>!pw||!w.weeks||w.weeks.includes(wk()));
+  if(!vis.some(w=>w.id===U.workout)){const day=new Date().toLocaleDateString('en-US',{weekday:'long'});U.workout=(vis.find(w=>w.name.startsWith(day))||vis[0]||{}).id||null}
   if(!U.present)U.present=S.people.map(p=>p.id);
   U.present=U.present.filter(P);
   return `<h1>Barbell Math</h1>
-  <h2>Workout</h2><div class="chips">${S.workouts.map(w=>`<button class="chip ${w.id===U.workout?'on':''}" data-act="pickW" data-id="${w.id}">${esc(w.name)}</button>`).join('')||'<span class="mut">No workouts yet. Add one under Workouts.</span>'}</div>
+  ${pw?`<div class="card"><div class="row"><button class="x" data-act="week" data-d="-1">‹</button><div class="grow" style="text-align:center"><div class="b">Week ${wk()} of ${S.program.weeks.length}</div><div class="sm mut">${esc(pw.phase)} · ${esc(pw.note)}</div></div><button class="x" data-act="week" data-d="1">›</button></div></div>`:''}
+  <h2>Workout</h2><div class="chips">${vis.map(w=>`<button class="chip ${w.id===U.workout?'on':''}" data-act="pickW" data-id="${w.id}">${esc(w.name)}</button>`).join('')||'<span class="mut">No workouts yet. Add one under Workouts.</span>'}</div>
   <h2>Who's here</h2><div class="chips">${S.people.map(p=>`<button class="chip ${U.present.includes(p.id)?'on':''}" data-act="togP" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
   <div style="height:22px"></div>
   <button class="btn" data-act="start" ${U.workout&&U.present.length?'':'disabled'}>Start workout</button>`;
@@ -212,7 +220,7 @@ function vSession(){
   if(!s.ex.length)return `<h1>${esc(s.name)}</h1><div class="card empty">This workout has no exercises.<br><br><button class="btn ghost" data-act="finish">End workout</button></div>`;
   const ex=E(s.cur)||E(s.ex[0]);s.cur=ex.id;
   const sets=s.sets[ex.id]||(s.sets[ex.id]={});
-  const rows=rowsFor(ex).rows,cnt=r=>(sets[r.pid]||[]).length,bb=ex.bar>0;
+  const rows=rowsFor(ex).rows,cnt=r=>(sets[r.pid]||[]).length,bb=!!ex.pl;
   const min=Math.min(...rows.map(cnt)),up=rows.findIndex(r=>cnt(r)===min&&cnt(r)<ex.sets);
   let hi=U.sel?rows.findIndex(r=>r.pid===U.sel):up;if(hi<0)hi=up;
   const any=rows.some(r=>cnt(r)>0);
@@ -232,7 +240,7 @@ function vSession(){
       ${r.w&&r.actual!==r.w?`<div class="sm" style="color:#ffb84d">Closest to ${fmt(r.w)} with your plates</div>`:''}
       ${bb?barSVG(r.stack,off)+`<div class="sm mut">Per side: ${r.stack.length?r.stack.map(fmt).join(' · '):'empty bar'}${off&&rows.length>1?` &nbsp;·&nbsp; outlined plates come off for ${esc(nx.name)}`:''}</div>`:''}
       ${act?`<div class="do">${act}</div>`:''}
-      <div class="row" style="margin-top:12px"><div class="sets grow">${bubbles(r,ex,sets)}</div><span class="mut sm">${ex.sets} × ${ex.reps}</span></div>
+      <div class="row" style="margin-top:12px"><div class="sets grow">${bubbles(r,ex,sets)}</div><span class="mut sm">${ex.sets} × ${rng(ex)}</span></div>
     </div>`;
   }
   let list='';
@@ -244,7 +252,8 @@ function vSession(){
     }else list+='<div style="height:8px"></div>';
   });
   const tp=tips(ex).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
-  return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
+  return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
+  ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
   <div class="chips scroll">${chips}</div>${hero}
   <h2>Rotation, heaviest first</h2>${list}${tp}
   <p class="mut sm" style="text-align:center">Tap a circle to log a set at the target. Tap it again to enter the reps you actually did. Tap a weight to change it.</p>`;
@@ -252,7 +261,7 @@ function vSession(){
 function bubbles(r,ex,sets){
   const a=sets[r.pid]||[];let h='';
   for(let j=0;j<ex.sets;j++){const v=a[j];
-    h+=`<button class="set ${v==null?(j===a.length?'next':''):(v<ex.reps?'low':'ok')}" style="${v>ex.reps?'box-shadow:0 0 0 3px #fff inset':''}" data-act="set" data-pid="${r.pid}" data-j="${j}">${v==null?ex.reps:v}</button>`}
+    h+=`<button class="set ${v==null?(j===a.length?'next':''):(v<ex.reps?'low':'ok')}" style="${v!=null&&(ex.top>ex.reps?v>=ex.top:v>ex.reps)?'box-shadow:0 0 0 3px #fff inset':''}" data-act="set" data-pid="${r.pid}" data-j="${j}">${v==null?tapReps(ex):v}</button>`}
   return h;
 }
 V.people=()=>`<h1>Crew</h1>
@@ -267,11 +276,13 @@ V.workouts=()=>`<h1>Workouts</h1>
   <button class="btn ghost" data-act="addW">Add workout</button>
   <h2>Exercises</h2>
   ${S.exercises.map((e,i)=>`<div class="card"><div class="row"><input data-bind="exercises.${i}.name" value="${esc(e.name)}"><button class="x" data-act="delE" data-id="${e.id}">×</button></div>
-    <div class="grid3" style="margin-top:10px"><div><label class="f">Bar (${unit()})</label><input inputmode="decimal" data-num data-bind="exercises.${i}.bar" value="${fmt(e.bar)}"></div>
-    <div><label class="f">Sets</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.sets" value="${e.sets}"></div>
-    <div><label class="f">Reps</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.reps" value="${e.reps}"></div></div></div>`).join('')}
+    <div class="grid4" style="margin-top:10px"><div><label class="f">Sets</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.sets" value="${e.sets}"></div>
+    <div><label class="f">Reps from</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.reps" value="${e.reps}"></div>
+    <div><label class="f">Reps to</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.top" value="${e.top||''}" placeholder="—"></div>
+    <div><label class="f">Bar (${unit()})</label><input inputmode="decimal" data-num data-bind="exercises.${i}.bar" value="${fmt(e.bar)}"></div></div>
+    <div class="chips" style="margin-top:10px"><button class="chip ${e.pl?'on':''}" data-act="togPl" data-id="${e.id}">Plate math ${e.pl?'on':'off'}</button></div></div>`).join('')}
   <button class="btn ghost" data-act="addE">Add exercise</button>
-  <p class="mut sm">Set Bar to 0 for machines or dumbbells. The app then tracks weight and reps without plate math.</p>`;
+  <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works).</p>`;
 V.history=()=>`<h1>Log</h1>
   <div class="card"><div class="row"><div class="grow sm">${S.settings.syncUrl?(S.queue.length?`<b>${S.queue.length}</b> entr${S.queue.length>1?'ies':'y'} waiting to reach the Google Sheet`:'Everything is in the Google Sheet')+(U.sync?`<br><span class="mut">${esc(U.sync)}</span>`:''):'Not connected to a Google Sheet. Add the link in Settings.'}</div>
     ${S.settings.syncUrl?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div></div>
@@ -303,7 +314,7 @@ function render(){
       <input id="wIn" inputmode="decimal" value="${sh.val||''}" placeholder="Weight in ${unit()}" style="font-size:28px;font-weight:800;text-align:center;padding:14px">
       <div style="height:12px"></div><button class="btn" data-act="wDone">Save weight</button></div></div>`;
   }else if(U.reps){const rp=U.reps,p=P(rp.pid),e=E(S.session.cur);
-    $('#ov').innerHTML=`<div class="ov" data-act="rClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)} · set ${rp.j+1} · target ${e.reps}</div><div class="name">${esc(p.name)}: reps done</div>
+    $('#ov').innerHTML=`<div class="ov" data-act="rClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)} · set ${rp.j+1} · target ${rng(e)}</div><div class="name">${esc(p.name)}: reps done</div>
       <div class="row" style="margin:14px 0"><button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="-1">−</button>
       <input id="rIn" inputmode="numeric" value="${rp.val}" style="font-size:34px;font-weight:800;text-align:center;padding:10px">
       <button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="1">+</button></div>
@@ -318,12 +329,13 @@ const A={
   pickW(d){U.workout=d.id;render()},
   togP(d){const i=U.present.indexOf(d.id);i<0?U.present.push(d.id):U.present.splice(i,1);render()},
   start(){const w=S.workouts.find(x=>x.id===U.workout);if(!w)return;
-    S.session={id:uid(),date:today(),name:w.name,present:U.present.slice(),ex:w.ex.filter(E),cur:w.ex[0],sets:{}};U.sel=null;save();render()},
+    const pw=S.program&&S.program.weeks&&S.program.weeks.length?S.program.weeks[wk()-1]:null;
+    S.session={id:uid(),date:today(),name:(pw?'Wk '+wk()+' · ':'')+w.name,note:pw?pw.phase+' · '+pw.note:'',present:U.present.slice(),ex:w.ex.filter(E),cur:w.ex[0],sets:{}};U.sel=null;save();render()},
   exSel(d){S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){U.sel=U.sel===d.pid?null:d.pid;render()},
   set(d){const s=S.session,ex=E(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
     if(j>a.length)return;
-    if(j===a.length){a.push(ex.reps);U.sel=null}
+    if(j===a.length){a.push(tapReps(ex));U.sel=null}
     else U.reps={pid:d.pid,j,val:a[j]};
     save();render()},
   rAdj(d){U.reps.val=Math.max(0,(parseInt($('#rIn').value)||0)+ +d.d);render()},
@@ -348,12 +360,14 @@ const A={
   addW(){S.workouts.push({id:uid(),name:'New workout',ex:[]});save(1);render()},
   delW(d){if(!confirm('Delete this workout?'))return;S.workouts=S.workouts.filter(w=>w.id!==d.id);save(1);render()},
   togWE(d){const w=S.workouts.find(x=>x.id===d.w),i=w.ex.indexOf(d.e);i<0?w.ex.push(d.e):w.ex.splice(i,1);save(1);render()},
-  addE(){S.exercises.push({id:uid(),name:'New exercise',bar:BAR[unit()],sets:3,reps:8});save(1);render()},
+  addE(){S.exercises.push({id:uid(),name:'New exercise',bar:BAR[unit()],sets:3,reps:8,pl:true});save(1);render()},
   delE(d){if(!confirm('Delete this exercise?'))return;S.exercises=S.exercises.filter(e=>e.id!==d.id);S.workouts.forEach(w=>w.ex=w.ex.filter(x=>x!==d.id));save(1);render()},
+  togPl(d){const e=E(d.id);e.pl=!e.pl;save(1);render()},
+  week(d){S.settings.week=Math.min(S.program.weeks.length,Math.max(1,wk()+ +d.d));U.workout=null;save(1);render()},
   addPlate(){S.settings.plates.push([0,2]);save(1);render()},
   delPlate(d){S.settings.plates.splice(+d.i,1);save(1);render()},
   unit(d){if(d.u===unit())return;if(!confirm('Switch to '+d.u+'? The plate list and bar weights reset to standard '+d.u+' sizes. Saved lifting weights keep their numbers.'))return;
-    S.settings.unit=d.u;S.settings.plates=PLATES[d.u].map(p=>p.slice());S.exercises.forEach(e=>{if(e.bar>0)e.bar=BAR[d.u]});save(1);render()},
+    S.settings.unit=d.u;S.settings.plates=PLATES[d.u].map(p=>p.slice());S.exercises.forEach(e=>{if(e.pl&&e.bar>0)e.bar=BAR[d.u]});save(1);render()},
   sync(){sync(true)},
   share(d){const h=S.history.find(x=>x.id===d.id);if(!h)return;const by={};h.rows.forEach(r=>(by[r.exercise]=by[r.exercise]||[]).push(r));
     let t=h.name+' — '+h.date+'\n';for(const k in by){t+='\n'+k+'\n';by[k].forEach(r=>t+='  '+r.person+'  '+fmt(r.weight)+' '+r.unit+':  '+r.sets.join(', ')+'\n')}
@@ -378,8 +392,8 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.datase
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')A.addP()});
 
 /* ---------- Google Sheet sync ---------- */
-const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates},people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights});
-function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};U.present=null}
+const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights});
+function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.settings.week=c.settings.week||1;S.program=c.program||null;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};migrate();U.present=null;U.workout=null}
 async function call(body){
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),25000);
   try{const r=await fetch(S.settings.syncUrl,body?{method:'POST',body:JSON.stringify(body),signal:ac.signal}:{signal:ac.signal});

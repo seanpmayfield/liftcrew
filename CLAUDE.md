@@ -56,7 +56,13 @@ All in `plan(list, bar)`. Weights are handled as integers in quarter units (`Q =
 
 `solve()` is a bounded search for the fewest plates per side. `inv()` enforces the plate counts from Settings (counts are total plates owned; pairs = count / 2). Each row gets `stack`, `actual`, and `pull` / `add` for the change to the next lifter in the cycle, computed from the common prefix of the two stacks. `moved` is the total plates changed per full rotation, which `tips()` uses to suggest small weight changes that reduce plate swaps.
 
-An exercise with `bar` set to 0 is a machine or dumbbell: weight and reps are tracked and plate math is skipped.
+Each exercise has a `pl` flag (the "Plate math" switch). When it is off (cables, dumbbells, pin-loaded machines) weight and reps are tracked and plate math is skipped. When it is on, `bar` is the empty weight, which can be 0 for a plate-loaded machine.
+
+Rep targets are a range: `reps` is the low end and optional `top` the high end ("3 x 6-10"). One tap logs the top of the range.
+
+## Program weeks
+
+`S.program.weeks` is an optional list of `{phase, note}`, one per week, and `S.settings.week` is the current week. When a program exists, the start screen shows a week selector, a workout with a `weeks` list only appears in those weeks, and the session name is prefixed with the week ("Wk 3 · Monday · Push"). The start screen preselects the workout whose name begins with today's weekday. The program, the week and the crew travel with the shared setup in the Google Sheet; they are not hard-coded in the app.
 
 ## Workout flow
 
