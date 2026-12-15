@@ -1,0 +1,96 @@
+# Barbell Math (liftcrew)
+
+A phone web app for a small group sharing one barbell. It orders lifters heaviest first, works out which plates go on, and tells the group what to pull or add between lifters. It also logs reps per set and syncs finished workouts to a Google Sheet.
+
+- Live app: https://seanpmayfield.github.io/liftcrew/
+- Repository: https://github.com/seanpmayfield/liftcrew (GitHub Pages, `main` branch, root folder)
+- Users: a few friends on iPhones, installed through Safari's Add to Home Screen. The gym has weak or no signal, so the app must work fully offline.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `index.html` | The entire app: markup, CSS and JavaScript in one file. No build step, no dependencies. |
+| `sw.js` | Service worker. Serves the cached copy first and refreshes it in the background. |
+| `manifest.webmanifest`, `icon-180.png`, `icon-512.png` | Home-screen install metadata and icons. |
+| `google-sheet-script.gs` | Google Apps Script the sheet owner pastes into their sheet. Not loaded by the app. |
+| `README.md` | Setup steps for end users (hosting, installing, connecting the sheet). |
+
+## Running and testing
+
+Serve the folder over HTTP (the service worker does not run from `file://`):
+
+```
+python -m http.server 8765
+```
+
+Open http://localhost:8765 at a phone-sized viewport (375 x 812). There are no automated tests. Check changes by seeding data and clicking through a workout.
+
+Because the service worker serves the cached copy first, **a code change shows up on the second load, not the first**. When debugging stale behaviour, check that first.
+
+## Deploying
+
+Commit and push to `main`. GitHub Pages rebuilds in about a minute. Phones pick up the new version the second time they open the app with signal.
+
+Bump `CACHE` in `sw.js` when the list of cached files changes or old cache entries must be thrown away.
+
+## How `index.html` is organised
+
+Plain JavaScript, in this order: constants and state, plate math, views, actions, Google Sheet sync.
+
+- **State `S`**: everything persisted, saved to `localStorage` under `barbell-math-v1`. Holds `settings` (unit, plates, syncUrl), `people`, `exercises`, `workouts`, `weights[personId][exerciseId]`, the active `session`, `history`, and the sync `queue`.
+- **State `U`**: transient UI state (selected lifter, open sheets, sync status). Never saved.
+- **Rendering**: `render()` rebuilds the current tab from template strings in `V.today`, `V.people`, `V.workouts`, `V.history`, `V.settings`. Always pass user text through `esc()`.
+- **Clicks**: one delegated listener dispatches on `data-act` to a function in `A`.
+- **Inputs**: fields carry `data-bind="path.into.S"` and save on `change` without re-rendering, so focus is not lost while moving between fields. Add `data-num` (and `data-int`) for numbers.
+- `save(1)` marks the shared setup as changed and schedules a sync. `save()` alone is for session and local-only changes.
+
+## Plate math
+
+All in `plan(list, bar)`. Weights are handled as integers in quarter units (`Q = 4`) to avoid floating-point errors with 2.5 and 1.25 plates.
+
+1. Lifters are processed lightest first. The lightest lifter's plates form the inner stack.
+2. Each heavier lifter keeps the lighter lifter's stack and adds plates outside it (nested loading), so stepping down is only pulling outer plates.
+3. If the plates on hand cannot do that exactly, it keeps the longest possible inner prefix and re-solves the rest, which produces a swap such as "pull 10 x2, add 2.5".
+4. If no exact load exists at all, it uses the closest achievable weight, and the UI shows a "closest to" note.
+
+`solve()` is a bounded search for the fewest plates per side. `inv()` enforces the plate counts from Settings (counts are total plates owned; pairs = count / 2). Each row gets `stack`, `actual`, and `pull` / `add` for the change to the next lifter in the cycle, computed from the common prefix of the two stacks. `moved` is the total plates changed per full rotation, which `tips()` uses to suggest small weight changes that reduce plate swaps.
+
+An exercise with `bar` set to 0 is a machine or dumbbell: weight and reps are tracked and plate math is skipped.
+
+## Workout flow
+
+- A session holds the present people, the exercise list, and `sets[exerciseId][personId] = [reps, ...]`.
+- "Up now" is the first lifter, in heaviest-first order, with the fewest logged sets.
+- Tapping the next empty circle logs the target reps. Tapping a logged circle opens the reps editor, which allows any number, including above target.
+- Changing a weight during a session writes to the roster (`S.weights`), so it carries to the next workout.
+- Finish converts the session to one row per person per exercise, adds it to `history`, and appends it to `queue`.
+
+## Google Sheet sync
+
+The app talks to an Apps Script web app whose URL the user pastes into Settings. There is no login on the phones.
+
+- `POST {action:'log', rows}`: appends rows to the `Log` tab. Row IDs make this idempotent, so retries on bad signal never duplicate.
+- `POST {action:'config', ts, config}`: stores the shared setup in the `Config` tab and rewrites the readable `Weights` tab.
+- `GET`: returns `{ts, config}`.
+
+Rules worth keeping:
+
+- POST bodies are sent without a Content-Type header, so they go as `text/plain`. That keeps them "simple" requests with no CORS preflight, which Apps Script cannot answer. Do not add a JSON content type.
+- Setup sync is last-write-wins by timestamp. When a URL is first entered, the phone pulls the sheet's setup if one exists and only uploads its own if the sheet is empty (`S.needInit`).
+- Sync runs on load, on coming back online, when the app returns to the foreground, a few seconds after a setup change, and every minute while anything is pending.
+- `soft()` re-renders after a sync only when no input has focus.
+- Changing `google-sheet-script.gs` means the sheet owner must paste it again and publish a new version under Deploy > Manage deployments. The URL stays the same.
+
+## Constraints
+
+- Keep it a single dependency-free page that works offline. No frameworks, CDNs or build tooling.
+- Target is iPhone Safari in standalone mode. Keep inputs at 16px or larger (smaller triggers zoom on focus) and respect the safe-area insets.
+- Keep the visual style: dark background, lime accent, large tap targets.
+- Do not commit real names, weights or a sheet URL. All user data lives on the phones and in the owner's Google Sheet.
+
+## Not yet verified
+
+- Google Sheet sync has not been run against a real sheet.
+- Installing and running offline on a real iPhone has not been checked.
+- Two phones editing the same setup at the same time resolve as last write wins. Logged rows are not affected.
