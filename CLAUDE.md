@@ -77,7 +77,7 @@ The app talks to an Apps Script web app whose URL the user pastes into Settings.
 Rules worth keeping:
 
 - POST bodies are sent without a Content-Type header, so they go as `text/plain`. That keeps them "simple" requests with no CORS preflight, which Apps Script cannot answer. Do not add a JSON content type.
-- Setup sync is last-write-wins by timestamp. When a URL is first entered, the phone pulls the sheet's setup if one exists and only uploads its own if the sheet is empty (`S.needInit`).
+- Setup sync is last-write-wins by timestamp. On first contact with a sheet (`S.needInit`), the phone adopts the sheet's setup if it contains a crew; otherwise it uploads its own once it has at least one person. A phone with no crew never uploads.
 - Sync runs on load, on coming back online, when the app returns to the foreground, a few seconds after a setup change, and every minute while anything is pending.
 - `soft()` re-renders after a sync only when no input has focus.
 - Changing `google-sheet-script.gs` means the sheet owner must paste it again and publish a new version under Deploy > Manage deployments. The URL stays the same.
@@ -87,7 +87,8 @@ Rules worth keeping:
 - Keep it a single dependency-free page that works offline. No frameworks, CDNs or build tooling.
 - Target is iPhone Safari in standalone mode. Keep inputs at 16px or larger (smaller triggers zoom on focus) and respect the safe-area insets.
 - Keep the visual style: dark background, lime accent, large tap targets.
-- Do not commit real names, weights or a sheet URL. All user data lives on the phones and in the owner's Google Sheet.
+- Do not commit real names or weights. All user data lives on the phones and in the owner's Google Sheet.
+- The crew's sheet URL is deliberately built in as `SHEET_URL` in `index.html` (the owner's choice, knowing the repository is public). Phones adopt it once on first open; it is skipped on localhost so local testing never writes to the real sheet. Do not point tests at it.
 
 ## Not yet verified
 

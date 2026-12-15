@@ -95,6 +95,14 @@ function defaults(){
 }
 let S;
 try{S=Object.assign(defaults(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=defaults()}
+// The crew's shared Google Sheet. Every phone connects to it on first open (skipped when testing on localhost).
+const SHEET_URL='https://script.google.com/macros/s/AKfycbzGK9i-MbEeNK45iM1IEuLfYG8DkxQKJ08IV0uI1kwfLOP-qxplIVjcttCQIhaqPa9XOg/exec';
+function useDefaultSheet(){
+  if(S.defApplied||/^(localhost|127\.0\.0\.1)$/.test(location.hostname))return;
+  S.defApplied=true;
+  if(!S.settings.syncUrl){S.settings.syncUrl=SHEET_URL;S.needInit=true}
+}
+useDefaultSheet();
 const U={workout:null,present:null,sel:null,sheet:null,reps:null,open:null,sync:''};
 function save(cfgChanged){if(cfgChanged)S.cfgDirty=true;localStorage.setItem(KEY,JSON.stringify(S));if(cfgChanged)later()}
 const P=id=>S.people.find(p=>p.id===id), E=id=>S.exercises.find(e=>e.id===id);
@@ -358,7 +366,7 @@ const A={
     if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]}).catch(()=>{});
     else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}},
   delH(d){if(!confirm('Delete this workout from this phone? Rows already in the Google Sheet stay there.'))return;S.history=S.history.filter(h=>h.id!==d.id);save();render()},
-  reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();render()}
+  reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();useDefaultSheet();save();render();sync()}
 };
 function setW(pid,exId,w){(S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1)}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t&&A[t.dataset.act])A[t.dataset.act](t.dataset,t)});
@@ -385,7 +393,11 @@ async function sync(show){
   if(show){U.sync='Syncing…';soft()}
   try{
     if(S.queue.length){const batch=S.queue.slice();await call({action:'log',rows:batch});const sent=new Set(batch.map(r=>r.id));S.queue=S.queue.filter(r=>!sent.has(r.id))}
-    if(S.needInit){const r=await call();if(r.config){applyCfg(JSON.parse(r.config));S.cfgTs=r.ts}else{const ts=Date.now();await call({action:'config',ts,config:cfg()});S.cfgTs=ts}S.needInit=false;S.cfgDirty=false}
+    if(S.needInit){ // first contact: take the sheet's crew if it has one; otherwise upload ours once we have one
+      const r=await call(),rc=r.config?JSON.parse(r.config):null;
+      if(rc&&rc.people&&rc.people.length){applyCfg(rc);S.cfgTs=r.ts;S.needInit=false;S.cfgDirty=false}
+      else if(S.people.length){const ts=Date.now();await call({action:'config',ts,config:cfg()});S.cfgTs=ts;S.needInit=false;S.cfgDirty=false}
+    }
     else if(S.cfgDirty){const ts=Date.now();S.cfgDirty=false;await call({action:'config',ts,config:cfg()}).catch(e=>{S.cfgDirty=true;throw e});S.cfgTs=ts}
     else{const r=await call();if(r.config&&r.ts>S.cfgTs&&!S.cfgDirty){applyCfg(JSON.parse(r.config));S.cfgTs=r.ts}}
     U.sync='Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});

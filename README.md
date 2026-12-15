@@ -31,6 +31,8 @@ The app needs to live at an `https://` address so iPhones can install it. Any fr
 
 ## 3. Connect the Google Sheet (once)
 
+The crew's sheet link is now built into the app (`SHEET_URL` near the top of the script in `index.html`), so phones connect on first open and the steps below are only needed to set up a different sheet. The first phone that has a crew entered uploads it; phones that connect after that download it.
+
 1. Create a new Google Sheet.
 2. Extensions > Apps Script. Delete what is there and paste in all of `google-sheet-script.gs`. Save.
 3. Deploy > New deployment > type **Web app**. Set "Execute as" to **Me** and "Who has access" to **Anyone**. Deploy and approve the permission prompt.
