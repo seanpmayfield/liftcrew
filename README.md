@@ -1,0 +1,63 @@
+# Barbell Math
+
+A phone app (a web page you add to the iPhone home screen) for planning barbell loads when several people share a bar.
+
+- Lifters are ordered heaviest first.
+- Plates are loaded so the lighter lifter's plates sit on the inside. Between lifters you only pull or add the outer plates.
+- Reps are logged per set and saved on the phone. If a Google Sheet is connected, finished workouts are sent there when there is signal.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `index.html` | The whole app |
+| `sw.js`, `manifest.webmanifest`, `icon-*.png` | Make it installable and usable with no signal |
+| `google-sheet-script.gs` | Script to paste into the Google Sheet (not uploaded with the app) |
+
+## 1. Put the app online (once)
+
+The app needs to live at an `https://` address so iPhones can install it. Any free static host works. With GitHub Pages:
+
+1. Create a free GitHub account and a new **public** repository, for example `barbell`.
+2. Upload `index.html`, `sw.js`, `manifest.webmanifest`, `icon-180.png` and `icon-512.png`.
+3. In the repository go to Settings > Pages, choose "Deploy from a branch", branch `main`, folder `/ (root)`, and save.
+4. After a minute the app is at `https://YOURNAME.github.io/barbell/`.
+
+## 2. Install on each iPhone (once, with internet)
+
+1. Open the address in **Safari**.
+2. Tap Share, then **Add to Home Screen**.
+3. Open it once from the home screen while still online. After that it works with no signal.
+
+## 3. Connect the Google Sheet (once)
+
+1. Create a new Google Sheet.
+2. Extensions > Apps Script. Delete what is there and paste in all of `google-sheet-script.gs`. Save.
+3. Deploy > New deployment > type **Web app**. Set "Execute as" to **Me** and "Who has access" to **Anyone**. Deploy and approve the permission prompt.
+4. Copy the web app link (it ends in `/exec`).
+5. In the app: Settings > Google Sheet, paste the link.
+
+The first phone to connect uploads its names, weights and workouts. Every phone that connects after that downloads them, so set up the crew on one phone first.
+
+The sheet gets three tabs:
+
+- **Log**: one row per person per exercise, with weight and reps for each set.
+- **Weights**: a readable grid of everyone's working weights. The app rewrites this tab, so change weights in the app, not here.
+- **Config**: the app's saved setup. Leave it alone.
+
+Anyone who has the web app link can add rows, so share it only with the crew.
+
+## Using it at the gym
+
+1. **Today**: pick the workout, tap who is here, Start.
+2. The top card shows who is up, the bar, and what to pull or add.
+3. Tap a circle to log a set at the target reps. Tap it again to lower the count.
+4. Tap any weight to change it. The change is saved for next time.
+5. Switch exercises with the chips at the top. **Finish** saves the workout to the Log.
+
+## Notes
+
+- Set an exercise's Bar to 0 for machines and dumbbells. The app tracks weight and reps without plate math.
+- Settings > Plates is the number of plates you own in total (both sides). The math will never ask for more than you have.
+- When the app is updated online, phones pick up the new version the second time they open it with signal.
+- Until a Google Sheet is connected, the log lives only on that phone. Use Log > Export spreadsheet as a backup.
