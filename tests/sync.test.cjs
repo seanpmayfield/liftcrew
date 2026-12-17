@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return {modelScript,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek})",ctx)};
+  return {modelScript,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG})",ctx)};
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -770,4 +770,26 @@ test('model readiness respects closed demos and the currently playing Plan previ
   active={dataset:{key:'curl'}};
   p.modelScript.dispatchEvent(new Event('load'));
   assert.deepEqual(calls,[[active,'curl',true,true]]);
+});
+
+test('the loading view preserves inside-out order, duplicates and outer removal cues',()=>{
+  const {S,barSVG}=phone();
+  S.settings.unit='kg';
+  const svg=barSVG([10,20,20,1.25],2);
+  assert.match(svg,/aria-label="10, 20, 20, 1.25 kg per side, inside to outside"/);
+  const plates=svg.split('data-weight="').slice(1);
+  assert.deepEqual(plates.map(part=>part.split('"')[0]),['10','20','20','1.25']);
+  assert.deepEqual(plates.map(part=>part.includes('stroke="#fff" stroke-width="2.3"')),[false,false,true,true]);
+  assert.match(svg,/>KG<\/text>/);
+});
+
+test('the loading view fits an empty sleeve and long custom stacks',()=>{
+  const {barSVG}=phone();
+  const empty=barSVG([],0),heavy=barSVG(Array(24).fill(45),0);
+  assert.match(empty,/aria-label="Empty sleeve"/);
+  assert.doesNotMatch(empty,/data-weight/);
+  assert.doesNotMatch(empty+heavy,/NaN|Infinity|undefined/);
+  const width=svg=>Number(svg.match(/viewBox="0 -78 ([\d.]+)/)[1]);
+  assert.ok(width(heavy)>width(empty));
+  assert.equal(heavy.match(/data-weight="45"/g).length,24);
 });
