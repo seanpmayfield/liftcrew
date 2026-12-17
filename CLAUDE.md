@@ -86,7 +86,7 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 
 ## Exercise animations
 
-The offline SVG renderer lives in `index.html`. `ANIM` defines pose data, props and equipment. `pose(key,t)` returns a frame from 0 to 1 using joint angles and fixed contacts. `animSVG(key)` samples a half-rep, then reverses it with SVG animation. Pass `'a'` or `'b'` for a static endpoint. The floor sits at y=104.
+The offline SVG renderer lives in `index.html`. `ANIM` defines pose data, props and equipment. `pose(key,t)` returns a frame from 0 to 1 using joint angles and fixed contacts. `animSVG(key)` samples a half-rep and uses SVG transforms to fit the artwork to each moving limb. The lowering phase is longer than the lifting phase. Keep path and transform timing aligned when changing playback speed. Pass `'a'` or `'b'` for a static endpoint. The floor sits at y=104.
 
 Keep playback controls in local UI state. Respect reduced motion on first open and keep Plan previews static until tapped. Check both endpoints and the midpoint at phone size. Test that fixed contacts stay planted, weights follow hands, and logging a set preserves paused playback.
 

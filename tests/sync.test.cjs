@@ -417,3 +417,22 @@ test('exercise poses keep planted contacts and rotating joints through each rep'
   U.playDemo=true;U.slow=true;
   assert.match(demoCard({name:'Squat'}),/dur="6.4s"/);
 });
+
+test('all animated limbs share a closed timeline with ordered keyframes',()=>{
+  const {ANIM,animSVG}=phone(()=>({}));
+  for(const key of Object.keys(ANIM)){
+    const svg=animSVG(key);
+    assert.match(svg,/<animateTransform type="rotate"/,key);
+    const timelines=new Set();
+    for(const [,values,times] of svg.matchAll(/<animate[^>]*values="([^"]+)"[^>]*keyTimes="([^"]+)"/g)){
+      timelines.add(times);
+      const frames=values.split(';'),ticks=times.split(';').map(Number);
+      assert.equal(frames.length,ticks.length,key);
+      assert.equal(frames[0],frames.at(-1),key);
+      assert.equal(ticks[0],0);
+      assert.equal(ticks.at(-1),1);
+      assert.ok(ticks.every((t,i)=>!i||t>ticks[i-1]),key);
+    }
+    assert.equal(timelines.size,1,key);
+  }
+});

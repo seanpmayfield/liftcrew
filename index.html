@@ -70,7 +70,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stro
 .x{color:var(--mut);font-size:22px;width:36px;height:36px;flex:none}
 .empty{text-align:center;padding:30px 16px;color:var(--mut)}
 select{font:inherit;font-size:16px;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;width:100%;min-width:0;outline:none;-webkit-appearance:none;appearance:none}
-svg.anim{display:block;height:186px;width:auto;max-width:100%;margin:auto;stroke-linejoin:round;stroke-linecap:round}
+svg.anim{display:block;height:212px;width:auto;max-width:100%;margin:auto;stroke-linejoin:round;stroke-linecap:round}
 .moveToggle{width:100%;min-height:44px;text-align:left}
 .moveToggle span{color:var(--acc)}
 .demoStage{background:radial-gradient(ellipse at 50% 65%,#242d38,#101419 83%);border-radius:13px;padding:5px 0}
@@ -292,9 +292,9 @@ function barSVG(stack,hl){
 const STAND={head:[58,16],neck:[58,26],hip:[58,60],knee:[59,82],foot:[58,104]};
 const FRONT={head:[60,16],neck:[60,26],hip:[60,62],knee:[52,84],foot:[50,104],knee2:[68,84],foot2:[70,104]};
 const ANIM={
-  pushup:{label:'Push-up',a:{foot:[104,100],hand:[30,100]},b:{}},
+  pushup:{label:'Push-up',a:{foot:[104,95],hand:[30,101]},b:{}},
   pullup:{label:'Pull-up',props:[[38,10,82,10]],a:{hand:[60,10]},b:{}},
-  lunge:{label:'Lunge',a:{foot:[80,101],foot2:[31,101]},b:{}},
+  lunge:{label:'Lunge',a:{foot:[80,101],foot2:[31,96]},b:{}},
   barrow:{label:'Barbell row',eq:'bar',
     a:{head:[85,32],neck:[77,40],hip:[48,61],knee:[61,80],foot:[56,101],elbow:[77,59],hand:[77,78]},b:{elbow:[58,37],hand:[66,54]}},
   bench:{label:'Bench press',eq:'bar',props:[[22,66,84,66],[30,66,30,104],[76,66,76,104]],
@@ -367,7 +367,7 @@ function pose(key,t){
     p[end]=polar(p[root],mix(length(a),length(b),t),angle(a)+Math.atan2(Math.sin(delta),Math.cos(delta))*t);
   }
   if(key==='pushup'){
-    const theta=Math.PI+mix(.46,.11,t);
+    const theta=Math.PI+mix(.385,.085,t);
     p.knee=polar(p.foot,23,theta);p.hip=polar(p.foot,46,theta);
     p.neck=polar(p.foot,81,theta);p.head=polar(p.neck,12,theta);
     p.elbow=bend(p.neck,p.hand,18,-1);
@@ -380,27 +380,38 @@ function pose(key,t){
     p.elbow=[61,p.neck[1]+18];p.hand=[64,p.neck[1]+36];
   }else if(key==='squat'||key==='hinge'){
     const squat=key==='squat';
-    p.foot=[55,101];p.hip=between([55,57],squat?[36,80]:[36,66],t);
+    p.foot=[55,101];
+    // The hips travel back early, then settle down as the knees flex.
+    p.hip=between([55,57],squat?[36,80]:[36,66],t);
+    p.hip[0]-=Math.sin(t*Math.PI)*(squat?1:2);
+    p.hip[1]-=Math.sin(t*Math.PI)*(squat?2.5:1);
     p.knee=bend(p.hip,p.foot,22.25,-1);
-    const angle=-Math.PI/2+t*(squat ? .67 : 1.04);
+    const angle=-Math.PI/2+(squat ? .12+.59*t : .06+.98*t);
     p.neck=polar(p.hip,34,angle);p.head=polar(p.neck,12,angle+.12);
     if(squat){
-      p.hand=[p.neck[0]-2,p.neck[1]+3];p.elbow=[p.neck[0]-8,p.neck[1]+15];
+      p.hand=[p.neck[0]-2,p.neck[1]+3];p.elbow=polar(p.neck,17,2.2-.38*t);
     }else{
       p.hand=[64+5*t,p.neck[1]+Math.sqrt(38**2-(64+5*t-p.neck[0])**2)];
       p.elbow=between(p.neck,p.hand,.5);
     }
+  }else if(key==='curl'){
+    p.elbow=[60+2*t*t,46-t*t];
+    arc('elbow','hand');
   }else if(key==='calf'){
     for(const k of ['neck','head','hip','elbow','hand'])p[k]=between(a[k],b[k],t*.65);
     p.foot=[58+2*t,101-6.5*t];p.knee=between(p.hip,p.foot,.5);
   }else if(key==='legpress'){
     p.knee=bend(p.hip,p.foot,30.5,-1);
   }else if(key==='bench'||key==='incline'||key==='ohp'){
+    if(key==='ohp')p.hand=[65-7*t+3*Math.sin(t*Math.PI),36-36*t];
     const len=key==='incline'?19:19.5;
     p.elbow=bend(p.neck,p.hand,len,1);
   }else if(key==='pulldown'){
     p.hand=[66,7+35*t];p.elbow=bend(p.neck,p.hand,19.5,1);
   }else if(key==='barrow'||key==='prow'||key==='cablerow'){
+    // Retract the shoulder as the elbow moves behind the torso.
+    p.neck[0]+=1.2-2.4*t;
+    p.head[0]+=.6-1.2*t;
     p.elbow=bend(p.neck,p.hand,20,1);
   }else{
     for(const side of ['','2']){
@@ -416,9 +427,14 @@ function animSVG(key,still){
   if(!Object.hasOwn(ANIM,key))return '';
   const d=ANIM[key],round=v=>Math.round(v*10)/10;
   const frames=still?[pose(key,still==='b'?1:0)]:Array.from({length:19},(_,i)=>pose(key,(1-Math.cos(i*Math.PI/18))/2));
+  // Give the lowering phase more time, with a brief hold at each reversal.
+  const downFirst=['squat','hinge','pushup','lunge','backext','legcurl'].includes(key);
+  const turn=downFirst ? .56 : .42;
+  const times=[0,...frames.map((_,i)=>mix(.05,turn,i/18)),...frames.map((_,i)=>mix(turn+.045,.98,i/18)),1];
+  const timing=times.map(t=>t.toFixed(4)).join(';');
   const attr=(name,values)=>{
-    const track=[values[0],...values,...values.slice(0,-1).reverse(),values[0]];
-    return values.every(v=>v===values[0])?'':'<animate attributeName="'+name+'" values="'+track.join(';')+'" dur="'+(U.slow?6.4:3.2)+'s" repeatCount="indefinite"/>';
+    const track=[values[0],...values,...values.slice().reverse(),values[0]];
+    return values.every(v=>v===values[0])?'':'<animate attributeName="'+name+'" values="'+track.join(';')+'" dur="'+(U.slow?6.4:3.2)+'s" keyTimes="'+timing+'" repeatCount="indefinite"/>';
   };
   const path=(points,color,width,fill='none')=>{
     const data=frames.map(p=>points(p).map((q,i)=>(i?'L':'M')+q.map(round).join(' ')).join(''));
@@ -429,40 +445,114 @@ function animSVG(key,still){
     return '<circle cx="'+x[0]+'" cy="'+y[0]+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+w+'">'+attr('cx',x)+attr('cy',y)+'</circle>';
   };
   const shift=([x,y],dx,dy)=>[x+dx,y+dy];
-  const ink='#10151d',skin='#c1cdda',lime='#c6f432',shorts='#64768e',shirt='#f6f8fc';
-  let h='<ellipse cx="60" cy="105" rx="52" ry="2" fill="#080c12"/>';
-  for(const [x,y,u,v] of d.props||[])h+=path(()=>[[x,y],[u,v]],'#526175',4);
-  if(d.cable)d.cable.forEach((anchor,i)=>{h+=path(p=>[anchor,p[i?'hand2':'hand']],lime,1.2)+dot(()=>anchor,2.5,lime)});
-  function leg(side,far){
-    const k='knee'+side,f='foot'+side;
-    const foot=p=>p[f],toe=p=>key==='calf'?[68,102]:shift(foot(p),d.front?(side?5:-5):7,1);
-    h+=path(p=>[p[k],foot(p)],far?'#778498':skin,5.5);
-    h+=path(p=>[p.hip,p[k]],far?'#47566a':shorts,8);
-    h+=path(p=>[p.hip,between(p.hip,p[k],.65)],far?'#344256':'#475b76',10);
-    h+=path(p=>[foot(p),toe(p)],far?'#8896a8':shirt,4);
+  // Draw each part in its own coordinate system. Rotate around the proximal joint,
+  // unwrap angles through 180 degrees, and fit the length to the projected bones.
+  function transform(type,values,art){
+    const v=values.map(row=>row.map(round).join(' '));
+    const anim=attr('transform',v).replace('<animate ','<animateTransform type="'+type+'" ');
+    return '<g transform="'+type+'('+v[0]+')">'+anim+art+'</g>';
   }
-  function arm(side){
-    const e='elbow'+side,k='hand'+side;
-    h+=path(p=>[p.neck,p[e],p[k]],ink,7.4);
-    h+=path(p=>[p.neck,p[e]],skin,6)+path(p=>[p[e],p[k]],skin,4.7);
-    h+=path(p=>[p.neck,between(p.neck,p[e],.34)],'#dae3ed',8);
-    h+=dot(p=>p[k],2.9,skin);
-    if(d.eq==='bar')h+=dot(p=>p[k],7.3,ink,lime,2)+dot(p=>p[k],3.8,'#465429')+dot(p=>p[k],1.6,lime);
-    if(d.eq==='db'){
-      h+=path(p=>[shift(p[k],-5,0),shift(p[k],5,0)],lime,2);
-      for(const x of [-5,5])h+=path(p=>[shift(p[k],x,-3),shift(p[k],x,3)],lime,3.6);
+  function placed(at,art,angle){
+    if(angle){
+      let prev=0;
+      const angles=frames.map(p=>{
+        let v=angle(p);
+        while(v-prev>180)v-=360;
+        while(v-prev< -180)v+=360;
+        prev=v;return [v];
+      });
+      art=transform('rotate',angles,art);
     }
-    if(d.eq==='cable')h+=dot(p=>p[k],3,lime,ink,1);
+    return transform('translate',frames.map(at),art);
   }
-  if(frames[0].foot2)leg('2',!d.front);
-  leg('',false);
-  h+=path(p=>[p.head,p.neck],skin,6);
-  h+=path(p=>[p.neck,p.hip],shirt,12)+path(p=>[p.neck,between(p.neck,p.hip,.38)],shirt,15);
-  h+=path(p=>[between(p.neck,p.hip,.9),p.hip],'#475b76',13);
-  h+=dot(p=>p.head,7,skin,ink,1.2);
-  h+=path(p=>[shift(p.head,-5,-2),shift(p.head,-2,-5),shift(p.head,4,-5)],'#46566b',4);
-  arm('');if(d.front)arm('2');
-  if(d.eq==='platform')h+=path(p=>[shift(p.foot,-2,-12),shift(p.foot,13,11)],lime,3.5);
+  const degrees=(a,b)=>Math.atan2(a[0]-b[0],b[1]-a[1])*180/Math.PI;
+  function bone(a,b,length,art){
+    const scale=frames.map(p=>[1,Math.hypot(a(p)[0]-b(p)[0],a(p)[1]-b(p)[1])/length]);
+    return placed(a,transform('scale',scale,art),p=>degrees(a(p),b(p)));
+  }
+  const shape=(fill,d)=>'<path fill="'+fill+'" d="'+d+'"/>';
+  const line=(stroke,width,d)=>'<path fill="none" stroke="'+stroke+'" stroke-width="'+width+'" d="'+d+'"/>';
+  const lime='#c6f432',skin='#dc946b',light='#f8bc8d',shade='#a85a41',hair='#231b20',ink='#10151d';
+  const thigh=shape(skin,'M-5 0Q-6 8-3 20Q-2 25 2 24Q4 23 3.8 17Q7 5 5 0Z')+
+    shape(light,'M4 11Q4 16 2 19L3 22Q5 19 4 11')+
+    shape('#263651','M-6 -3Q-10 0-7 7L-5 16L5 16Q7 9 6 -2Z')+
+    shape('#405475','M-2 0L5 2L5 14L1 14L-2 10L2 11Z')+
+    line('#92a8bd',.7,'M-5 2L-3 14');
+  const calf=shape(shade,'M-3 0Q-5 5-2 12L-1.6 22H2L2.7 9L3 0Z')+
+    shape(skin,'M-2 0Q-4 6 0 13L1 20L2.6 9L3 0Z')+
+    shape(light,'M2 2L2 10L1 5Z')+shape('#e3ecf4','M-2.7 14L2.6 14L2 22H-2Z')+
+    line('#718397',.8,'M-2.5 16H2.4');
+  const shoe=shape('#d7e2ee','M-2.6 -1Q0 0 2 -2L6 0Q10 0 10 2L8 3H-3Z')+
+    shape('#496080','M-2.5 -1L1 1L5 0L3 2H-2.5Z')+line(lime,1.2,'M-3 2.5H8L10 2');
+  const torso=shape('#7e9cab','M-6 -1Q-11 4-6 16L-7 30L7 31L6 21Q12 10 7 1Q0 -5-6 -1')+
+    shape('#e9f1f3','M-4 -1Q-6 6-1 12L-3 23L1 21L-2 26L6 28L6 19Q13 6 6 0L2 -2Z')+
+    shape('#b4cbd5','M-5 9L7 13L1 16L5 13Z M-5 25L5 27L-4 29Z')+
+    shape('#293950','M-7 29L7 30L6 35H-7Z')+line(lime,1,'M-6 29L6 30');
+  const upper=shape(shade,'M-4 1Q-5 6-3 13L-2.6 18Q0 21 2.6 18L4 5Z')+
+    shape(skin,'M-3 0Q-5 3-2 9L0 17L3 16Q5 12 3 7Q6 1 2 -2Z')+
+    shape(light,'M0 7Q6 6 3 0Q0 -4-3 1Q1 0 0 7M1 9Q4 8 3 14Z')+
+    line('#1c2b39',.55,'M-3 2Q-5 6-2.5 15');
+  const forearm=shape(shade,'M-2.6 -1Q-4 3-2 9L-1.6 18H2L3 7L2.5 0Z')+
+    shape(skin,'M-1 -1Q-3 4 1 14L2 17L3 6L2.5 0Z')+
+    shape(light,'M1 1Q3 2 2 9Z')+shape('#1b293b','M-2 13L2.5 13L2.1 16H-2Z')+
+    line(lime,.6,'M-1.8 14H2');
+  const profile=shape(skin,'M-5 0Q-7 -6 0 -6Q5 -6 5 -1L6.4 1L5 1.6L4 5Q2 6-2 4Z')+
+    shape(light,'M4 -4L5 -1L6.4 1H4L3 3L1 0Z')+
+    shape(hair,'M-4 4Q-7 1-6 -4L-7 -5L-4 -5Q-2 -9 2 -7Q6 -8 5 -4L2 -3L0 0L-1 -1L-2 3Z')+
+    shape('#544049','M-5 -4Q-2 -7 3 -6L0 -5Z')+
+    shape(shade,'M-1 1L3 4L4.5 3L4 5Q0 6-1 1')+
+    line(hair,.85,'M2 -1L4 -.6')+line(hair,.6,'M3 0H3.5')+line(light,1.4,'M-1 0L-.6 1');
+  const face=shape(skin,'M-5 -3Q-6 3 0 6Q6 3 5 -3Z')+
+    shape(hair,'M-5 0L-6 -5Q0 -10 6 -5L5 0L3 -3L-3 -3Z')+
+    line(hair,.75,'M-3 -1L-1 -.5M1 -.5L3 -1M-1 3H1')+line(light,.8,'M0 0V1');
+  const plate='<circle r="8" fill="#141c27" stroke="#0b1017" stroke-width="1.5"/><circle r="7" fill="#263344" stroke="#93a6b9" stroke-width=".6"/><circle r="5.4" fill="#141e2c" stroke="#c6f432" stroke-width="1.2"/><circle r="2.7" fill="#8796a5"/><circle r="1.4" fill="#e1e8ed"/>';
+  const db=line('#c9d5dd',2.3,'M-7 0H7')+line('#17202c',5,'M-5 -3V3M5 -3V3')+line(lime,2.4,'M-5 -3V3M5 -3V3');
+  let h='<ellipse cx="60" cy="105" rx="52" ry="2" fill="#080c12"/>';
+  for(const [x,y,u,v] of d.props||[]){
+    h+=path(()=>[[x,y],[u,v]],'#3c5067',4)+path(()=>[[x-.5,y-.9],[u-.5,v-.9]],'#8196a9',1);
+  }
+  if(d.cable)d.cable.forEach((anchor,i)=>{
+    h+=path(p=>[anchor,p[i?'hand2':'hand']], '#b2c5d4',1)+dot(()=>anchor,2.5,ink,lime,1);
+  });
+  const shifted=(svg,x,y)=>'<g transform="translate('+x+' '+y+')" opacity=".56">'+svg+'</g>';
+  const hip=p=>p.hip,neck=p=>p.neck;
+  function leg(side){
+    const knee=p=>p['knee'+side],foot=p=>p['foot'+side];
+    const angle=p=>{
+      if(key==='calf')return Math.atan2(101-p.foot[1],68-p.foot[0])*180/Math.PI;
+      if(key==='legpress')return -122;
+      if(key==='pullup')return 26;
+      if(key==='pushup')return 53;
+      if(key==='lunge'&&side)return 36;
+      if(key==='crunch')return 135;
+      if(key==='legext'||key==='legcurl'||key==='revcrunch')return degrees(knee(p),foot(p));
+      return 0;
+    };
+    const trainer=d.front&&!side?'<g transform="scale(-1 1)">'+shoe+'</g>':shoe;
+    return bone(knee,foot,22,calf)+bone(hip,knee,22,thigh)+placed(foot,trainer,angle);
+  }
+  function arm(side,far){
+    const elbow=p=>p['elbow'+side],hand=p=>p['hand'+side];
+    const shoulder=d.front?p=>shift(p.neck,side?6:-6,1):neck;
+    let art=bone(shoulder,elbow,18,upper)+bone(elbow,hand,18,forearm);
+    art+=dot(hand,2.7,skin,shade,.5);
+    if(!far&&d.eq==='bar')art+=placed(hand,plate);
+    if(d.eq==='db')art+=placed(hand,db);
+    if(!far&&d.eq==='cable')art+=dot(hand,2,lime,ink,.7);
+    return art;
+  }
+  const farLeg=frames[0].foot2;
+  if(!d.front)h+=shifted(arm('',true),3,-1.5);
+  if(farLeg)h+=leg('2');
+  else h+=shifted(leg(''),5,-2);
+  h+=leg('');
+  h+=path(p=>[p.head,p.neck],shade,6);
+  h+=bone(neck,hip,34,torso);
+  const head=key==='pushup'?'<g transform="scale(-1 1)">'+profile+'</g>':d.front?face:profile;
+  const gaze={squat:.45,hinge:.8,barrow:.82,prow:.82,backext:.9,crunch:.86};
+  h+=placed(p=>p.head,head,p=>degrees(p.neck,p.hip)*(gaze[key]??1));
+  h+=arm('',false);if(d.front)h+=arm('2',false);
+  if(d.eq==='platform')h+=path(p=>[shift(p.foot,-5,-14),shift(p.foot,11,10)],lime,3.5);
   if(key==='legext'||key==='legcurl')h+=dot(p=>between(p.knee,p.foot,.76),4,ink,lime,2);
   return '<svg class="anim" viewBox="0 -20 120 130" role="img" aria-label="'+esc(d.label)+'">'+h+'</svg>';
 }
@@ -646,7 +736,7 @@ function render(){
   const oldStage=$('.demoStage'),time=oldStage?.querySelector?.('svg')?.getCurrentTime?.();
   $('#app').innerHTML=conflictCard()+V[S.tab]();
   const stage=$('.demoStage'),demo=stage?.querySelector?.('svg');
-  if(demo?.querySelector('animate')){
+  if(demo?.querySelector('animate,animateTransform')){
     if(oldStage?.dataset?.move===stage.dataset.move&&time!=null)demo.setCurrentTime(time);
     if(U.playDemo===false)demo.pauseAnimations();
   }
@@ -696,7 +786,7 @@ const A={
   },
   playDemo(d,button){
     const svg=$('.demoStage svg');
-    if(!svg.querySelector('animate')){U.playDemo=true;render();return}
+    if(!svg.querySelector('animate,animateTransform')){U.playDemo=true;render();return}
     U.playDemo=svg.animationsPaused();
     U.pausedMove=U.playDemo?null:$('.demoStage').dataset.move;
     if(U.playDemo)svg.unpauseAnimations();else svg.pauseAnimations();
@@ -707,7 +797,7 @@ const A={
     const svg=$('.demoStage svg'),time=svg.getCurrentTime();
     U.slow=!U.slow;
     button.setAttribute('aria-pressed',U.slow);
-    svg.querySelectorAll('animate').forEach(a=>a.setAttribute('dur',U.slow?'6.4s':'3.2s'));
+    svg.querySelectorAll('animate,animateTransform').forEach(a=>a.setAttribute('dur',U.slow?'6.4s':'3.2s'));
     svg.setCurrentTime(time*(U.slow?2:.5));
   },
   exSel(d){S.session.cur=d.id;U.sel=null;save();render()},
