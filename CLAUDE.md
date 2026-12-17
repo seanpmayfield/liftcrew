@@ -62,6 +62,18 @@ Each exercise has a `pl` flag (the "Plate math" switch). When it is off (cables,
 
 Rep targets are a range: `reps` is the low end and optional `top` the high end ("3 x 6-10"). One tap logs the top of the range.
 
+## One-rep-max suggestions
+
+`S.orm[personId][exerciseId]` holds an estimated one-rep max, shared like `S.weights`. The engine sits under "one-rep-max suggestions" in `index.html`.
+
+- `suggest(ex, pid, session)` returns `orm x factor`, rounded to a loadable step. `factor` is the week's `pct` if a program week defines one, otherwise Epley from the planned reps (`tapReps`, the middle of the range) plus the week's reps in reserve, times 0.9 on a deload week. `effort()` reads reps in reserve from the week note, including a per-day override such as "Tuesday 3-4 RIR".
+- Starting a workout writes each present lifter's suggestion into `S.weights`.
+- `learn()` runs on every logged or corrected set. Below the rep range it treats the set as all-out, lowers the estimate and lightens the remaining sets. At or above the top of the range the estimate can only rise and the weight changes next workout. Inside the range nothing changes unless there was no estimate or the weight was set by hand that session (`session.ov`).
+- One tap logs the planned reps (middle of the range), not the top. Logging the top by default would raise every estimate each week.
+- `session.sw` records the weight used for each set. Finish writes one log row per distinct weight, so row IDs may end in `-2`, `-3`.
+- An exercise with `nw` (the "No weight" switch) tracks reps only and is skipped by all of the above.
+- `mergeWeights()` merges `orm` item by item exactly as it does `weights`. Any new per-lifter, per-exercise value should be added there, or it will count as a structural change and force the manual choice.
+
 ## Program weeks
 
 `S.program.weeks` is an optional list of `{phase, note}`, one per week, and `S.settings.week` is the current week. When a program exists, the start screen shows a week selector, a workout with a `weeks` list only appears in those weeks, and the session name is prefixed with the week ("Wk 3 · Monday · Push"). The start screen preselects the workout whose name begins with today's weekday. The program, the week and the crew travel with the shared setup in the Google Sheet; they are not hard-coded in the app.
