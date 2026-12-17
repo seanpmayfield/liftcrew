@@ -71,46 +71,16 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stro
 .empty{text-align:center;padding:30px 16px;color:var(--mut)}
 select{font:inherit;font-size:16px;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;width:100%;min-width:0;outline:none;-webkit-appearance:none;appearance:none}
 svg.anim{display:block;height:212px;width:auto;max-width:100%;margin:auto;stroke-linejoin:round;stroke-linecap:round}
-.moveToggle{width:100%;min-height:44px;text-align:left}
-.moveToggle span{color:var(--acc)}
 .demoStage{background:radial-gradient(ellipse at 50% 65%,#242d38,#101419 83%);border-radius:13px;padding:5px 0}
-.demoControls{display:flex;justify-content:center;gap:8px;margin:6px 0 0}
-.demoControls button{display:flex;justify-content:center;align-items:center;gap:7px;min-height:44px;border-radius:12px;font-size:14px;font-weight:650;background:var(--card2);flex:1}
-.demoControls button[aria-pressed=true]{color:var(--acc)}
-.demoControls svg{fill:var(--acc)}
 .previewMove{width:100%;border-radius:12px;background:var(--bg);color:var(--acc);font-size:12px;font-weight:700;padding:0 0 5px}
 .previewMove svg.anim{height:66px}
-.demoStage canvas{display:block;width:100%;height:clamp(246px,39vh,355px);touch-action:pan-y;cursor:grab}
+.demoStage canvas{display:block;width:100%;height:clamp(170px,27vh,240px);touch-action:pan-y;cursor:grab}
+.demoStage{margin:0 0 12px;overflow:hidden}
+.demoStage svg.anim{height:clamp(160px,25vh,220px)}
 .demoStage canvas:active{cursor:grabbing}
 .previewMove canvas{width:100%;height:66px;display:block}
-.demoStage .angles,.demoStage .repTime{display:none}
-.demoStage.model .angles{display:flex;gap:5px;justify-content:center}
-.angles button{font-size:13px;font-weight:600;color:#d6e1ec;min-height:38px;padding:0 13px;background:#ffffff0b;border:1px solid #ffffff12;border-radius:20px}
-.angles button:active{color:var(--acc)}
-.demoStage.model .repTime{display:block;accent-color:var(--acc);height:30px;padding:0;margin:0 auto;width:90%;background:transparent;border:0}
 .demoStage{background:radial-gradient(ellipse 37% 4% at 50% 80%,#070b1099,transparent),radial-gradient(ellipse at 50% 46%,#293848,#11171f 78%)}
-.card.motionLarge{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;margin:0;border-radius:0;padding-top:env(safe-area-inset-top)!important;padding-bottom:calc(8px + env(safe-area-inset-bottom))!important}
-.motionLarge .demoStage.model{flex:1;min-height:0;display:flex;flex-direction:column}
-.motionLarge .demoStage.model canvas{flex:1;min-height:0;height:0;width:100%}
-.motionLarge .angles,.motionLarge .repTime{flex-shrink:0}
-.angles button[data-act="expandMove"]{color:var(--acc)}
-@media(max-width:380px){.angles button{padding:0 9px}}
-body:has(.motionLarge){overflow:hidden}
-.demoLoad{background:#141a21;border-radius:10px;padding:9px 12px;margin-bottom:5px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
-.demoLoad .grow{overflow-wrap:anywhere}
-.demoLoad b{color:#e4efde;font-size:17px}
-.demoPlates{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:#aebac6;font-size:13px;margin-top:5px}
-.demoPlates span{border-left:4px solid;padding:2px 7px;background:#242f3b;color:#eef3f9;border-radius:4px}
-.motionLarge .demoLoad{max-height:18vh;overflow:auto}
 .demoStage{background:radial-gradient(ellipse 38% 6% at 50% 79%,#10151a99,transparent),linear-gradient(180deg,#343e45,#596368 67%,#495358 85%,#283238)}
-.muscleLegend{color:#f3f5f7;font-size:14px;line-height:1.45;padding:8px 6px}
-.muscleLegend b{color:#ff8386;margin-right:6px}
-.muscleLegend b:before{content:"";display:inline-block;background:#ef343d;width:9px;height:9px;border-radius:50%;margin-right:5px}
-.demoStage.model .angles{flex-wrap:wrap}
-@media(max-width:450px){.angles button{padding:0 7px}}
-.muscleLegend button{display:none}
-.demoStage.model+.muscleLegend button{display:block;float:right;background:#28333c;color:#e1ebee;border:1px solid #495965;border-radius:8px;font-size:13px;padding:6px 9px;min-height:32px;margin:-4px 0 4px 6px}
-.muscleLegend:has([aria-pressed=false]) b:before{background:#8998a7}
 .muscleLegend{display:flow-root}
 .planNav{display:grid;grid-template-columns:1fr 1.18fr .8fr;gap:3px;padding:4px;background:var(--card);border-radius:14px;margin-bottom:14px}
 .planNav button{color:#adb6c5;font-size:14px;font-weight:650;border-radius:10px;min-height:42px}
@@ -504,7 +474,7 @@ function animSVG(key,still,load){
   const timing=times.map(t=>t.toFixed(4)).join(';');
   const attr=(name,values)=>{
     const track=[values[0],...values,...values.slice().reverse(),values[0]];
-    return values.every(v=>v===values[0])?'':'<animate attributeName="'+name+'" values="'+track.join(';')+'" dur="'+(U.slow?6.4:3.2)+'s" keyTimes="'+timing+'" repeatCount="indefinite"/>';
+    return values.every(v=>v===values[0])?'':'<animate attributeName="'+name+'" values="'+track.join(';')+'" dur="3.2s" keyTimes="'+timing+'" repeatCount="indefinite"/>';
   };
   const path=(points,color,width,fill='none')=>{
     const data=frames.map(p=>points(p).map((q,i)=>(i?'L':'M')+q.map(round).join(' ')).join(''));
@@ -1491,7 +1461,7 @@ return {create,rig,view,anatomy};
 
 // One reusable context for both the live workout and the trainer preview.
 const motionPlayer=(()=>{
- let load,canvas,draw,frame,last,key,phase=0,yaw,playing=false,slider,preview=false;
+ let load,canvas,draw,frame,last,key,phase=0,yaw,playing=false,preview=false,dragging=false;
  function position(name,x){
    const lowering=['squat','pushup','lunge','hinge','backext'].includes(name);
    const turn=lowering ? .57 : .41;
@@ -1513,13 +1483,15 @@ const motionPlayer=(()=>{
    if(!w||!h)return;
    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
    const blink=Math.max(0,1-Math.abs(phase-.925)/.023);
-   draw(key,position(key,phase),yaw,load,blink,!U.hideMuscles,phase*2*Math.PI);
-   if(slider)slider.value=Math.round(phase*1000);
+   draw(key,position(key,phase),yaw,load,blink,true,phase*2*Math.PI);
  }
  function tick(now){
    if(!playing||!canvas.isConnected)return;
    if(now-last>=30){
-     phase=(phase+Math.min(80,now-last)/(U.slow?8400:4200))%1;
+     const step=Math.min(80,now-last);
+     phase=(phase+step/4200)%1;
+     // Turn the workout demo slowly, one full circle in about 45 seconds. Dragging takes over while a finger is down.
+     if(!preview&&!dragging)yaw=(yaw+step*.008)%360;
      last=now;paint();
    }
    frame=requestAnimationFrame(tick);
@@ -1540,20 +1512,17 @@ const motionPlayer=(()=>{
      let start;
      canvas.onpointerdown=e=>{
        canvas.setPointerCapture(e.pointerId);
-       start={x:e.clientX,yaw};
+       start={x:e.clientX,yaw};dragging=true;
      };
      canvas.onpointermove=e=>{
        if(start&&canvas.hasPointerCapture(e.pointerId)){
          yaw=start.yaw+(e.clientX-start.x)*.7;paint();
        }
      };
-     canvas.onlostpointercapture=()=>{start=null};
+     canvas.onlostpointercapture=()=>{start=null;dragging=false};
      canvas.onwebglcontextlost=e=>{e.preventDefault();play(false)};
-     canvas.onwebglcontextrestored=()=>{draw=athlete3D.create(canvas);paint();play(preview||U.playDemo===true)};
+     canvas.onwebglcontextrestored=()=>{draw=athlete3D.create(canvas);paint();play(preview||demoPlaying())};
      window.addEventListener('resize',paint);
-     window.addEventListener('keydown',e=>{
-       if(e.key==='Escape')document.querySelector('.motionLarge [data-act="expandMove"]')?.click();
-     });
    }
    if(!draw)return;
    if(name!==key||small!==preview){phase=autoplay?0:.5;yaw=athlete3D.view[name][0]}
@@ -1562,22 +1531,14 @@ const motionPlayer=(()=>{
    canvas.setAttribute('aria-label',ANIM[key].label+' in 3D. Targets '+targetText(key));
    container.querySelector('svg')?.remove();
    container.prepend(canvas);
-   slider=small?null:container.querySelector('.repTime');
-   if(slider){
-     container.classList.add('model');
-     slider.oninput=()=>{
-       phase=Number(slider.value)/1000;
-       if(playing)container.parentElement.querySelector('[data-act=playDemo]').click();
-       paint();
-     };
-   }
    paint();play(autoplay);
  }
  return {mount,position,play,paint,active:()=>!!canvas?.isConnected&&!!draw,
    running:()=>playing,angle:angle=>{yaw=angle??athlete3D.view[key][0];paint()}};
 })();
 
-const demoPlaying=()=>U.playDemo??!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// The demo moves unless the phone asks for reduced motion.
+const demoPlaying=()=>!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 // The deferred script runs after this listener is installed. Only mount the
 // visible player. Rebuilding the page here would discard unsaved editor inputs.
 $('#athleteModel').addEventListener('load',()=>{
@@ -1587,28 +1548,11 @@ $('#athleteModel').addEventListener('load',()=>{
   if(preview)motionPlayer.mount(preview,preview.dataset.key,true,true);
 });
 
-function loadCaption(load,name){
-  if(!load)return '';
-  if(load.finished)return '<div class="demoLoad">All sets logged</div>';
-  const prefix=name?esc(name)+' · Set '+load.number:'Sample load';
-  const amount=load.unweighted?'No weight':load.actual?fmt(load.actual)+' '+load.unit:'Weight unset';
-  const plates=load.bar!=null?(load.stack.length?
-    '<div class="demoPlates">Per side '+load.stack.map((w,i)=>`<span style="border-color:${load.colors[i]}">${fmt(w)}</span>`).join('')+'</div>':
-    '<div class="sm mut">'+(load.bar?'Empty bar':'No plates')+'</div>'):'';
-  return `<div class="demoLoad"><div class="row"><span class="grow">${prefix}</span><b>${amount}</b></div>${plates}</div>`;
-}
-
 function demoCard(ex,load,name){
   const key=animKey(ex);
   if(!key)return '';
-  const playing=demoPlaying();
-  return `<div class="card" style="padding:0 12px 6px">
-    <button class="row moveToggle" data-act="demo" aria-expanded="${!!U.demo}"><b class="grow sm">${esc(ex.name)}</b><span class="sm b">${U.demo?'Hide move':'Show move'}</span></button>
-    ${U.demo?`<div class="demoStage" data-move="${key}" data-load="${encodeURIComponent(JSON.stringify(load||null))}">${animSVG(key,playing||U.pausedMove===key?null:'b',load)}
-    <input class="repTime" type="range" min="0" max="1000" value="0" aria-label="Scrub through repetition">
-    <div class="angles"><button data-act="angle" data-angle="0">Front</button><button data-act="angle">3D</button><button data-act="angle" data-angle="90">Side</button><button data-act="angle" data-angle="180">Back</button><button data-act="expandMove" aria-pressed="false">Expand</button></div></div>
-    <div class="muscleLegend"><button data-act="muscles" aria-pressed="${!U.hideMuscles}">${U.hideMuscles?"Show red":"Hide red"}</button><b>Targets</b> ${targetText(key)}</div>${loadCaption(load,name)}<div class="demoControls"><button data-act="playDemo"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${playing?'M2 1h4v12H2z M8 1h4v12H8z':'M2 1L13 7L2 13z'}"/></svg>${playing?'Pause':'Play'}</button>
-    <button data-act="slowDemo" aria-pressed="${!!U.slow}">0.5× speed</button></div>`:''}</div>`;
+  // Always visible during a workout. No controls: it loops and turns slowly by itself, and can be dragged to rotate.
+  return `<div class="demoStage" data-move="${key}" data-load="${encodeURIComponent(JSON.stringify(load||null))}">${animSVG(key,demoPlaying()?null:'b',load)}</div>`;
 }
 
 /* ---------- views ---------- */
@@ -1937,7 +1881,6 @@ function render(){
   const stage=$('.demoStage'),demo=stage?.querySelector?.('svg');
   if(demo?.querySelector('animate,animateTransform')){
     if(oldStage?.dataset?.move===stage.dataset.move&&time!=null)demo.setCurrentTime(time);
-    if(U.playDemo===false)demo.pauseAnimations();
   }
   $('#nav').innerHTML=Object.keys(LABEL).map(t=>`<button class="${S.tab===t?'on':''}" data-act="tab" data-t="${t}"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${LABEL[t]}</button>`).join('');
   motionPlayer.mount(stage,stage?.dataset?.move,demoPlaying());
@@ -1996,7 +1939,6 @@ const A={
     for(const id of s.ex){const ex=E(id);for(const pid of s.present){const v=suggest(ex,pid,s);
       if(v&&v!==wOf(pid,id)){(S.weights[pid]||(S.weights[pid]={}))[id]=v;changed=true}}}
     U.sel=null;save(changed?1:0);render()},
-  demo(){U.demo=!U.demo;render()},
   previewMove(d,button){
     const play=button.getAttribute('aria-pressed')!=='true';
     for(const b of document.querySelectorAll('.previewMove[aria-pressed=true]')){
@@ -2008,45 +1950,6 @@ const A={
       button.setAttribute('aria-pressed','true');
       motionPlayer.mount(button,d.key,true,true);
     }
-  },
-  muscles(d,button){
-    U.hideMuscles=!U.hideMuscles;
-    button.setAttribute('aria-pressed',String(!U.hideMuscles));
-    button.textContent=U.hideMuscles?'Show red':'Hide red';
-    motionPlayer.paint();
-  },
-  angle(d){motionPlayer.angle(d.angle==null?null:Number(d.angle))},
-  expandMove(d,button){
-    const expanded=button.closest('.card').classList.toggle('motionLarge');
-    button.textContent=expanded?'Shrink':'Expand';
-    button.setAttribute('aria-pressed',expanded);
-    motionPlayer.paint();
-  },
-  playDemo(d,button){
-    if(motionPlayer.active()){
-      U.playDemo=!motionPlayer.running();
-      motionPlayer.play(U.playDemo);
-      button.lastChild.nodeValue=U.playDemo?'Pause':'Play';
-      button.querySelector('path').setAttribute('d',U.playDemo?'M2 1h4v12H2z M8 1h4v12H8z':'M2 1L13 7L2 13z');
-      return;
-    }
-    const svg=$('.demoStage svg');
-    if(!svg.querySelector('animate,animateTransform')){U.playDemo=true;render();return}
-    U.playDemo=svg.animationsPaused();
-    U.pausedMove=U.playDemo?null:$('.demoStage').dataset.move;
-    if(U.playDemo)svg.unpauseAnimations();else svg.pauseAnimations();
-    button.lastChild.nodeValue=U.playDemo?'Pause':'Play';
-    button.querySelector('path').setAttribute('d',U.playDemo?'M2 1h4v12H2z M8 1h4v12H8z':'M2 1L13 7L2 13z');
-  },
-  slowDemo(d,button){
-    if(motionPlayer.active()){
-      U.slow=!U.slow;button.setAttribute('aria-pressed',U.slow);return;
-    }
-    const svg=$('.demoStage svg'),time=svg.getCurrentTime();
-    U.slow=!U.slow;
-    button.setAttribute('aria-pressed',U.slow);
-    svg.querySelectorAll('animate,animateTransform').forEach(a=>a.setAttribute('dur',U.slow?'6.4s':'3.2s'));
-    svg.setCurrentTime(time*(U.slow?2:.5));
   },
   exSel(d){S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){U.sel=U.sel===d.pid?null:d.pid;render()},
