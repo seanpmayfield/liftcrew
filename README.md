@@ -95,7 +95,13 @@ With more than one group, pick yours at the top of the Today screen.
 
 ## Exercise animations
 
-During a workout, tap **Show move** under the exercise chips to see a short animation of the movement. The app picks one from the exercise's name. The trainer can choose a different one, or none, under **Plan > Exercises > Animation**. They are built into the app and work with no signal.
+In 3D, choose **Hide red** to see the athlete without highlights. **Show red** restores them. The target names stay visible either way. The athlete uses colors sampled from Mindfront’s Aksel material in the [MakeHuman CC0 natural male skin collection](https://static.makehumancommunity.org/assets/assetpacks/skins02.html).
+
+Red highlights show the main muscle groups for the demonstrated movement. Read **Targets** below the model or use **Back** to inspect the posterior view. The colors illustrate anatomy. Actual muscle recruitment varies with technique, equipment and individual anatomy.
+
+During a workout, the demo follows the selected lifter or the person up next. The caption shows the set and achievable weight. Plate colors and order match the workout card, from the inside out on each side. Dumbbell size changes with the weight. Tap a logged set to review its original load. Older sessions may only have a recorded total.
+
+During a workout, tap **Show move** under the exercise chips to see a short animation of the movement. Tap **Expand** for a larger view and **Shrink** to return. Drag the 3D athlete to rotate, select **Front**, **Side** or **Back**, or drag the timeline to inspect any part of a rep. On devices without WebGL a 2D demo appears instead. Use **Pause** to inspect a position or **0.5× speed** to slow down the loop. If Reduce Motion is enabled, tap **Play** to begin. The app picks a demo from the exercise name. The trainer can choose a different one, or none, under **Plan > Exercises > Animation**. Tap **Play** next to an exercise in Plan to preview it. Demos work offline.
 
 ## Notes
 
@@ -103,3 +109,6 @@ During a workout, tap **Show move** under the exercise chips to see a short anim
 - Settings > Plates is the number of plates you own in total (both sides). The math will never ask for more than you have.
 - When the app is updated online, phones pick up the new version the second time they open it with signal.
 - Until a Google Sheet is connected, the log lives only on that phone. Use Log > Export spreadsheet as a backup.
+
+
+The 3D demos are illustrative and use one set of body proportions. Check the selected variation with your trainer. The 3D athlete is adapted from the [MakeHuman CC0 base mesh, macro targets and weights](https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md) and embedded in the page. No extra download is needed during a workout.

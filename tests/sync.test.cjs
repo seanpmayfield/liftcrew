@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -379,7 +379,7 @@ test('a trainer PIN locks the plan and a changed PIN locks the phone again',()=>
 
 test('exercise animations match by name, can be overridden and draw every move',()=>{
   const p=phone(()=>({}));
-  const expect={'Barbell Bench Press':'bench','Incline Barbell Bench Press':'incline','Seated Barbell Shoulder Press':'ohp','Cable Fly':'fly',
+  const expect={'Barbell Row':'barrow','Push-up':'pushup','Chin-up':'pullup','Reverse Lunge':'lunge','Barbell Bench Press':'bench','Incline Barbell Bench Press':'incline','Seated Barbell Shoulder Press':'ohp','Cable Fly':'fly',
     'DB Lateral Raise':'lateral','Cable Crunch':'crunch','DB Front Raise':'front','DB Curl':'curl','Overhead Cable Triceps Extension (Tue)':'triext',
     'Standing Calf Raise':'calf','Back Extension':'backext','Reverse Crunch':'revcrunch','Neutral-Grip Lat Pulldown':'pulldown',
     'Chest-Supported DB Row':'prow','Single-Arm Cable Lat Row':'cablerow','Straight-Arm Cable Pulldown':'sapd','DB Hammer Curl':'curl',
@@ -396,4 +396,212 @@ test('exercise animations match by name, can be overridden and draw every move',
     assert.ok(!/NaN|undefined/.test(moving+still),key+' has a missing joint');
   }
   assert.equal(p.animSVG('nope'),'');
+});
+
+test('exercise poses keep planted contacts and rotating joints through each rep',()=>{
+  const {pose,animKey,demoCard,U}=phone(()=>({}));
+  assert.equal(animKey({anim:'constructor',name:'Squat'}),'squat');
+  for(let i=0;i<=40;i++){
+    const t=i/40;
+    for(const key of ['squat','hinge','lunge','pushup','pullup','bench','curl','legext']){
+      const p=pose(key,t),start=pose(key,0);
+      for(const joint of Object.values(p))assert.ok(joint.every(Number.isFinite),key);
+      if(key!=='pullup'&&key!=='legext')assert.deepEqual(p.foot,start.foot,key);
+      if(key==='pushup'||key==='pullup')assert.deepEqual(p.hand,start.hand,key);
+      if(key==='curl')assert.ok(Math.hypot(p.hand[0]-p.elbow[0],p.hand[1]-p.elbow[1])>19);
+      if(key==='squat')assert.ok(Math.abs(Math.hypot(p.hip[0]-p.knee[0],p.hip[1]-p.knee[1])-22.25)<.01);
+    }
+  }
+  U.demo=true;U.playDemo=false;
+  assert.doesNotMatch(demoCard({name:'Squat'}),/<animate/);
+  U.playDemo=true;U.slow=true;
+  assert.match(demoCard({name:'Squat'}),/dur="6.4s"/);
+});
+
+test('all animated limbs share a closed timeline with ordered keyframes',()=>{
+  const {ANIM,animSVG}=phone(()=>({}));
+  for(const key of Object.keys(ANIM)){
+    const svg=animSVG(key);
+    assert.match(svg,/<animateTransform type="rotate"/,key);
+    const timelines=new Set();
+    for(const [,values,times] of svg.matchAll(/<animate[^>]*values="([^"]+)"[^>]*keyTimes="([^"]+)"/g)){
+      timelines.add(times);
+      const frames=values.split(';'),ticks=times.split(';').map(Number);
+      assert.equal(frames.length,ticks.length,key);
+      assert.equal(frames[0],frames.at(-1),key);
+      assert.equal(ticks[0],0);
+      assert.equal(ticks.at(-1),1);
+      assert.ok(ticks.every((t,i)=>!i||t>ticks[i-1]),key);
+    }
+    assert.equal(timelines.size,1,key);
+  }
+});
+
+test('3D joint lengths and bone orientations stay continuous through every exercise',()=>{
+  const {athlete3D,ANIM}=phone(()=>({}));
+  const distance=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
+  assert.deepEqual(Object.keys(athlete3D.view).sort(),Object.keys(ANIM).sort());
+  for(const key of Object.keys(ANIM)){
+    let previous;
+    for(let i=0;i<=100;i++){
+      const {arms,legs,bones}=athlete3D.rig(key,i/100);
+      for(const {shoulder,elbow,hand} of arms){
+        assert.ok(Math.abs(distance(shoulder,elbow)-2.6)<.11,key+' upper arm');
+        assert.ok(Math.abs(distance(elbow,hand)-3.25)<.11,key+' grip');
+      }
+      for(const {hip,knee,ankle} of legs){
+        assert.ok(Math.abs(distance(hip,knee)-4.28)<.14,key+' thigh');
+        assert.ok(Math.abs(distance(knee,ankle)-4.55)<.14,key+' shin');
+      }
+      for(let j=0;j<13;j++){
+        assert.ok(bones[j].every(Number.isFinite),key);
+        if(previous)assert.ok(distance(bones[j].slice(0,9),previous[j].slice(0,9))<.35,key+' rotation discontinuity');
+      }
+      previous=bones;
+    }
+  }
+});
+
+test('3D lift paths, planted contacts and starting positions',()=>{
+  const {athlete3D:{rig},animKey,motionPlayer}=phone(()=>({}));
+  assert.equal(animKey({name:'Barbell Deadlift'}),'deadlift');
+  assert.equal(animKey({name:'Romanian Deadlift'}),'hinge');
+  assert.equal(motionPlayer.position('deadlift',0),1);
+  assert.equal(rig('deadlift',1).bar[1],2.25);
+  for(let i=0;i<=30;i++){
+    const t=i/30,squat=rig('squat',t);
+    assert.ok(Math.abs(squat.bar[2]-rig('squat',0).bar[2])<.18);
+    assert.equal(rig('deadlift',t).bar[2],rig('deadlift',0).bar[2]);
+    for(const key of ['squat','bench','deadlift','lunge','barrow','pushup']){
+      const p=rig(key,t),start=rig(key,0);
+      for(const j of [0,1]){
+        assert.deepEqual(p.legs[j].ankle,start.legs[j].ankle,key);
+        if(key==='pushup')assert.deepEqual(p.arms[j].hand,start.arms[j].hand);
+      }
+    }
+  }
+});
+
+test('the session demo uses the selected lifter, actual plates and original set after editing',()=>{
+  const {S,U,A,vSession,athlete3D}=phone(()=>({}));
+  const ex=S.exercises[0],id=ex.id;
+  S.people=[{id:'p',name:'Demo A'},{id:'q',name:'Demo B'}];
+  S.weights={p:{[id]:185},q:{[id]:135}};
+  U.present=['p','q'];U.workout=S.workouts[0].id;U.demo=true;
+  A.start();
+  const shown=()=>JSON.parse(decodeURIComponent(vSession().match(/data-load="([^"]+)"/)[1]));
+  const first=shown();
+  assert.equal(first.actual,185);
+  assert.deepEqual(first.stack,[45,25]);
+  const disks=athlete3D.rig('squat',.6,first).gear.filter(x=>x[5]);
+  assert.deepEqual(Array.from(disks,d=>d[5]),first.colors.concat(first.colors));
+  A.sel({pid:'q'});assert.deepEqual(shown().stack,[45]);
+  A.sel({pid:'p'});A.set({pid:'p',j:0});
+  assert.equal(shown().actual,135);
+  S.weights.p[id]=225;
+  A.set({pid:'q',j:0});
+  assert.equal(shown().number,2);
+  assert.deepEqual(shown().stack,[45,45]);
+  A.set({pid:'p',j:0});
+  assert.deepEqual(shown(),first);
+  A.rClear();assert.equal(S.session.loads[id].p.length,0);
+});
+
+test('kg inventory, empty bar and unloaded demos never invent plates',()=>{
+  const {S,athlete3D,rowsFor,demoLoad}=phone(()=>({}));
+  const ex=S.exercises[0];
+  S.people=[{id:'p',name:'Demo'}];S.session={present:['p']};
+  S.settings.unit='kg';S.settings.plates=[[20,2],[5,2]];ex.bar=20;
+  const config=w=>{
+    S.weights.p={[ex.id]:w};
+    return demoLoad(ex,rowsFor(ex).rows[0],1);
+  };
+  const loaded=config(72);
+  assert.equal(loaded.unit,'kg');assert.equal(loaded.actual,70);
+  assert.deepEqual([...loaded.stack],[20,5]);
+  for(const key of ['squat','bench','incline','ohp','deadlift','hinge','barrow','legpress']){
+    const plates=load=>athlete3D.rig(key,.25,load).gear.filter(item=>item[5]);
+    assert.equal(plates(loaded).length,4,key);
+    assert.equal(plates(config(20)).length,0,key);
+  }
+  ex.nw=true;assert.equal(config(72).actual,0);
+  ex.nw=false;ex.pl=false;ex.name='DB Bench Press';
+  assert.ok(config(15).dumbbells);
+  const db=w=>athlete3D.rig('bench',.25,config(w)).gear.filter(g=>g[3]===8&&g[4]!==0);
+  assert.equal(db(0).length,0);
+  assert.equal(db(10).length,4);
+  assert.ok(db(20)[0][2]>db(10)[0][2]);
+});
+
+
+test('every demo names and draws its muscle targets in the player and SVG fallback',()=>{
+  const {ANIM,targets,targetText,U,demoCard,animSVG}=phone(()=>({}));
+  U.demo=true;U.playDemo=false;
+  assert.deepEqual(Object.keys(targets).sort(),Object.keys(ANIM).sort());
+  for(const key of Object.keys(ANIM)){
+    const label=targetText(key);
+    assert.ok(label && !label.includes('undefined'),key);
+    assert.ok(demoCard({name:'Test',anim:key}).includes(label),key);
+    for(const still of ['a','b',null])assert.match(animSVG(key,still),/#ef343d/,key);
+  }
+  assert.equal(targetText('curl'),'Biceps');
+  assert.equal(targetText('legcurl'),'Hamstrings');
+  assert.equal(targetText('legext'),'Quadriceps');
+  assert.equal(targetText('triext'),'Triceps');
+});
+
+test('muscle masks distinguish opposing surfaces and mirror across both limbs',()=>{
+  const {athlete3D}=phone(()=>({}));
+  function sample(point,arm){
+    const fields={};
+    athlete3D.anatomy(point,arm,(name,value)=>{fields[name]=value});
+    for(const w of Object.values(fields))assert.ok(w>=0&&w<=1);
+    return fields;
+  }
+  for(const sign of [-1,1]){
+    const front=sample([sign*2.86,4.96,.63],1),back=sample([sign*2.86,4.96,-.23],1);
+    assert.ok(front.biceps>.8 && !front.triceps);
+    assert.ok(back.triceps>.8 && !back.biceps);
+    const thigh=sample([sign*1.34,-.91,.79],0),ham=sample([sign*1.34,-.91,-.48],0);
+    assert.ok(thigh.quads>.8 && !thigh.hamstrings);
+    assert.ok(ham.hamstrings>.8 && !ham.quads);
+    assert.ok(sample([sign*.96,5.6,1.17],0).chest>.8);
+    assert.ok(sample([sign*1.15,4.46,-.87],0).lats>.8);
+  }
+  assert.deepEqual(sample([.25,8.48,1.3],0),{});
+});
+
+
+test('rep timing stays continuous and returns to the same pose across the loop',()=>{
+  const {ANIM,motionPlayer}=phone(()=>({}));
+  for(const name of Object.keys(ANIM)){
+    const at=x=>motionPlayer.position(name,x);
+    assert.equal(at(0),at(1),name);
+    let last=at(0),turns=0,direction=0;
+    for(let i=1;i<=400;i++){
+      const t=at(i/400),delta=t-last;
+      assert.ok(t>=0 && t<=1 && Math.abs(delta)<.02,name);
+      if(Math.abs(delta)>1e-7){
+        if(direction && Math.sign(delta)!==direction)turns++;
+        direction=Math.sign(delta);
+      }
+      last=t;
+    }
+    assert.equal(turns,1,name);
+  }
+});
+
+test('hiding the red overlay keeps target names and set loads intact',()=>{
+  const {U,demoCard,demoLoad}=phone(()=>({}));
+  U.demo=true;U.playDemo=false;
+  const ex={name:'DB Curl',pl:false};
+  const load=demoLoad(ex,{actual:35},2);
+  for(const hide of [true,false]){
+    U.hideMuscles=hide;
+    const html=demoCard(ex,load,'Demo');
+    assert.ok(html.includes('aria-pressed="'+(!hide)+'">'+(hide?'Show red':'Hide red')));
+    assert.match(html,/Biceps/);
+    assert.match(html,/35 lb/);
+    assert.match(html,/Demo .* Set 2/);
+  }
 });

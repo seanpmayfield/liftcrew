@@ -60,7 +60,7 @@ All in `plan(list, bar)`. Weights are handled as integers in quarter units (`Q =
 
 Each exercise has a `pl` flag (the "Plate math" switch). When it is off (cables, dumbbells, pin-loaded machines) weight and reps are tracked and plate math is skipped. When it is on, `bar` is the empty weight, which can be 0 for a plate-loaded machine.
 
-Rep targets are a range: `reps` is the low end and optional `top` the high end ("3 x 6-10"). One tap logs the top of the range.
+Rep targets are a range: `reps` is the low end and optional `top` the high end ("3 x 6-10"). One tap logs the rounded midpoint.
 
 ## One-rep-max suggestions
 
@@ -86,7 +86,17 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 
 ## Exercise animations
 
-Built in and offline: no images or network. `ANIM` maps a move key to two stick-figure poses in a 120-wide box with the floor at y=104; pose `b` lists only the joints that move. `animSVG(key)` draws the figure and animates each joint between the poses with SMIL; `animSVG(key, 'a' | 'b')` draws one pose without motion, which is the way to check a drawing. `eq` is what the hands hold (`bar`, `db`, `cable` with one anchor per hand, or `platform` at the foot), and `props` are static lines such as a bench.
+The studio renderer samples an embedded RGB triplet per body vertex, excluding the separate eyeballs. Regenerate these colors from the UVs if the vertex order changes. The light pass stores packed depth in a 1024 px framebuffer. Draw the floor, then the athlete and equipment using the same perspective projection. Keep the shoe and grip vertices inside the 16-bit index limit. U.hideMuscles is a local display preference. Check both states after switching exercises and logging a set.
+
+Keep targets keyed to ANIM. The legend, accessible canvas name, SVG highlight paths and 3D renderer use this mapping. anatomy evaluates muscle contours on the bind mesh before skinning. selectMuscles combines the relevant masks only on exercise changes. Leave equipment mask bytes zero. Check front, side and back views through a rep, including the SVG fallback.
+
+sessionDemo uses the highlighted row from rowsFor or the set open in the rep editor. Capture demoLoad before progression changes the weight. The local session.loads[exId][pid][j] snapshot keeps the original stack, colors and unit alongside sw without changing the Sheet format. Pass the same load to both renderers. Check switching lifters, editing past sets, kg rounding and empty bars.
+
+The primary renderer is a single reusable WebGL canvas. `athlete3D.rig(key,t,load)` solves joint positions in decimetres (Y up, Z forward). `motionPlayer` handles rep timing, pause, reduced motion, scrubbing and camera rotation. Keep the mesh embedded for offline use. Its packed little-endian layout is 12 bytes per vertex (3 signed 16-bit coordinates scaled by 2700, 3 bone indices, 2 explicit weight bytes and a palette index), then unsigned 16-bit triangle indices. Keep `ANIM`, `athlete3D.view`, and the rig in sync. Check all views, fixed contacts, joint continuity, and bar paths after movement edits.
+
+The offline fallback SVG renderer lives in `index.html`. `ANIM` defines pose data, props and equipment. `pose(key,t)` returns a frame from 0 to 1 using joint angles and fixed contacts. `animSVG(key)` samples a half-rep and uses SVG transforms to fit the artwork to each moving limb. The lowering phase is longer than the lifting phase. Keep path and transform timing aligned when changing playback speed. Pass `'a'` or `'b'` for a static endpoint. The floor sits at y=104.
+
+Keep playback controls in local UI state. Respect reduced motion on first open and keep Plan previews static until tapped. Check both endpoints and the midpoint at phone size. Test that fixed contacts stay planted, weights follow hands, and logging a set preserves paused playback.
 
 `animKey(ex)` returns the exercise's `anim` if it names a move, `''` for `'none'`, and otherwise the first `GUESS` pattern that matches the name. Order in `GUESS` matters (for example "incline" before "bench", "hamstring" before "curl"). To add a move, add an `ANIM` entry and a `GUESS` pattern, and extend the name table in the animation test.
 

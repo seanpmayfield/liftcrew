@@ -30,7 +30,7 @@ Run `node --test tests/sync.test.cjs` for mocked sync tests. Choose checks that 
 | Area | Check and expected result |
 | --- | --- |
 | Loading | With default lb plates and a 45 lb bar, use 135 and 185 lb. Start at 185 with a 45 inside a 25 on each side. Pull the 25s for 135 and add them back for the next round. Also try limited inventory and an unreachable target. |
-| Session | Log a 6–10 range with one tap (10), edit it to 11, change a weight and reload offline. Confirm the session resumes. Finish and verify history and pending rows for each lifter and exercise with logged sets. |
+| Session | Log a 6–10 range with one tap (8), edit it to 11, change a weight and reload offline. Confirm the session resumes. Finish and verify history and pending rows for each lifter and exercise with logged sets. |
 | Programs | Switch weeks and check workout filtering and session names. Compare a zero-bar plate exercise with plate math switched off and on. |
 | Sync | Mock a failed upload and retry. Check IDs stay stable and rows added during upload remain queued. Test first contact with both an empty and populated setup. |
 | Offline | Load online, allow the worker to cache assets, then reload offline. After edits, allow the background refresh to finish and reload again. Report real iPhone testing separately from browser emulation. |
