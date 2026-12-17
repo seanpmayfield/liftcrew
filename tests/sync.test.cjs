@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -480,4 +480,55 @@ test('3D lift paths, planted contacts and starting positions',()=>{
       }
     }
   }
+});
+
+test('the session demo uses the selected lifter, actual plates and original set after editing',()=>{
+  const {S,U,A,vSession,athlete3D}=phone(()=>({}));
+  const ex=S.exercises[0],id=ex.id;
+  S.people=[{id:'p',name:'Demo A'},{id:'q',name:'Demo B'}];
+  S.weights={p:{[id]:185},q:{[id]:135}};
+  U.present=['p','q'];U.workout=S.workouts[0].id;U.demo=true;
+  A.start();
+  const shown=()=>JSON.parse(decodeURIComponent(vSession().match(/data-load="([^"]+)"/)[1]));
+  const first=shown();
+  assert.equal(first.actual,185);
+  assert.deepEqual(first.stack,[45,25]);
+  const disks=athlete3D.rig('squat',.6,first).gear.filter(x=>x[5]);
+  assert.deepEqual(Array.from(disks,d=>d[5]),first.colors.concat(first.colors));
+  A.sel({pid:'q'});assert.deepEqual(shown().stack,[45]);
+  A.sel({pid:'p'});A.set({pid:'p',j:0});
+  assert.equal(shown().actual,135);
+  S.weights.p[id]=225;
+  A.set({pid:'q',j:0});
+  assert.equal(shown().number,2);
+  assert.deepEqual(shown().stack,[45,45]);
+  A.set({pid:'p',j:0});
+  assert.deepEqual(shown(),first);
+  A.rClear();assert.equal(S.session.loads[id].p.length,0);
+});
+
+test('kg inventory, empty bar and unloaded demos never invent plates',()=>{
+  const {S,athlete3D,rowsFor,demoLoad}=phone(()=>({}));
+  const ex=S.exercises[0];
+  S.people=[{id:'p',name:'Demo'}];S.session={present:['p']};
+  S.settings.unit='kg';S.settings.plates=[[20,2],[5,2]];ex.bar=20;
+  const config=w=>{
+    S.weights.p={[ex.id]:w};
+    return demoLoad(ex,rowsFor(ex).rows[0],1);
+  };
+  const loaded=config(72);
+  assert.equal(loaded.unit,'kg');assert.equal(loaded.actual,70);
+  assert.deepEqual([...loaded.stack],[20,5]);
+  for(const key of ['squat','bench','incline','ohp','deadlift','hinge','barrow','legpress']){
+    const plates=load=>athlete3D.rig(key,.25,load).gear.filter(item=>item[5]);
+    assert.equal(plates(loaded).length,4,key);
+    assert.equal(plates(config(20)).length,0,key);
+  }
+  ex.nw=true;assert.equal(config(72).actual,0);
+  ex.nw=false;ex.pl=false;ex.name='DB Bench Press';
+  assert.ok(config(15).dumbbells);
+  const db=w=>athlete3D.rig('bench',.25,config(w)).gear.filter(g=>g[3]===8&&g[4]!==0);
+  assert.equal(db(0).length,0);
+  assert.equal(db(10).length,4);
+  assert.ok(db(20)[0][2]>db(10)[0][2]);
 });
