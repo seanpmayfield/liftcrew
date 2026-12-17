@@ -50,9 +50,9 @@ function backend(lock={waitLock(){},releaseLock(){}}){
 }
 
 function phone(send){
-  const noop=()=>{};
+  const noop=()=>{},modelScript=new EventTarget();
   const ctx=vm.createContext({
-    document:{addEventListener:noop,querySelector:()=>({})},window:{addEventListener:noop},
+    document:{addEventListener:noop,querySelector:s=>s==='#athleteModel'?modelScript:{}},window:{addEventListener:noop},
     location:{hostname:'localhost'},navigator:{},localStorage:{getItem:noop,setItem:noop},
     setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek})",ctx);
+  return {modelScript,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek})",ctx)};
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -736,4 +736,42 @@ test('the 3D model ships as its own cached file and the app avoids newer-only br
   assert.ok(scope.ATHLETE_MODEL.complexion.length&&scope.ATHLETE_MODEL.shapeDelta.length);
   const p=phone(()=>({}));
   assert.equal(p.athlete3D.create({getContext(){throw Error('should not be reached without the model')}}),null);
+});
+
+test('deferred model upgrades the open workout in place while editing weights or reps',()=>{
+  assert.match(fs.readFileSync('index.html','utf8'),/<script src="athlete-model\.js" defer id="athleteModel"/);
+  for(const [editor,value] of [['wIn','185'],['rIn','11']]){
+    const stage={dataset:{move:'squat'}},input={value};
+    const p=phone(()=>({}));
+    p.document.querySelector=selector=>{
+      if(selector==='.demoStage')return stage;
+      if(selector==='#'+editor)return input;
+      assert.fail('Unexpected redraw or lookup '+selector);
+    };
+    p.U.playDemo=false;
+    if(editor==='wIn')p.U.sheet={val:135};
+    else p.U.reps={val:8};
+    const calls=[];
+    p.motionPlayer.mount=(...args)=>calls.push(args);
+    p.modelScript.dispatchEvent(new Event('load'));
+    assert.deepEqual(calls,[[stage,'squat',false]]);
+    assert.equal(input.value,value);
+  }
+});
+
+test('model readiness respects closed demos and the currently playing Plan preview',()=>{
+  const calls=[];
+  let active=null;
+  const p=phone(()=>({}));
+  p.document.querySelector=selector=>{
+    if(selector==='.previewMove[aria-pressed=true]')return active;
+    if(selector==='.demoStage')return null;
+    assert.fail('Unexpected redraw or lookup '+selector);
+  };
+  p.motionPlayer.mount=(...args)=>calls.push(args);
+  p.modelScript.dispatchEvent(new Event('load'));
+  assert.equal(calls.length,0);
+  active={dataset:{key:'curl'}};
+  p.modelScript.dispatchEvent(new Event('load'));
+  assert.deepEqual(calls,[[active,'curl',true,true]]);
 });
