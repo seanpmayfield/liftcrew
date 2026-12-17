@@ -84,6 +84,12 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 - `S.pin` holds a hash of the trainer PIN and travels with the shared setup. `S.tr` (local) marks this phone as unlocked. `locked()` gates the Plan tab, the actions listed in `TRAINER`, and edits bound to `people.`, `workouts.`, `exercises.`, `groups.` and `settings.plates.`. Add any new plan-editing action to `TRAINER`. The PIN is a guard against accidents, not security.
 - `groups` and `pin` are left out of `cfg()` while empty, so setups saved before this feature still compare equal and weight merging keeps working.
 
+## Exercise animations
+
+Built in and offline: no images or network. `ANIM` maps a move key to two stick-figure poses in a 120-wide box with the floor at y=104; pose `b` lists only the joints that move. `animSVG(key)` draws the figure and animates each joint between the poses with SMIL; `animSVG(key, 'a' | 'b')` draws one pose without motion, which is the way to check a drawing. `eq` is what the hands hold (`bar`, `db`, `cable` with one anchor per hand, or `platform` at the foot), and `props` are static lines such as a bench.
+
+`animKey(ex)` returns the exercise's `anim` if it names a move, `''` for `'none'`, and otherwise the first `GUESS` pattern that matches the name. Order in `GUESS` matters (for example "incline" before "bench", "hamstring" before "curl"). To add a move, add an `ANIM` entry and a `GUESS` pattern, and extend the name table in the animation test.
+
 ## Program weeks
 
 `S.program.weeks` is an optional list of `{phase, note}`, one per week, and `S.settings.week` is the current week. When a program exists, the start screen shows a week selector, a workout with a `weeks` list only appears in those weeks, and the session name is prefixed with the week ("Wk 3 · Monday · Push"). The start screen preselects the workout whose name begins with today's weekday. The program, the week and the crew travel with the shared setup in the Google Sheet; they are not hard-coded in the app.

@@ -69,6 +69,17 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stro
 .adj button{background:var(--card2);border-radius:12px;padding:14px 0;font-weight:700;font-size:17px}
 .x{color:var(--mut);font-size:22px;width:36px;height:36px;flex:none}
 .empty{text-align:center;padding:30px 16px;color:var(--mut)}
+select{font:inherit;font-size:16px;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;width:100%;min-width:0;outline:none;-webkit-appearance:none;appearance:none}
+svg.anim{display:block;height:170px;width:auto;max-width:100%;margin:0 auto}
+svg.anim line{stroke-linecap:round;fill:none}
+svg.anim .bd{stroke:var(--tx);stroke-width:4.5}
+svg.anim .far{opacity:.45}
+svg.anim .hd{fill:var(--card);stroke:var(--tx);stroke-width:4}
+svg.anim .fl{stroke:var(--line);stroke-width:2}
+svg.anim .pr{stroke:#5b6472;stroke-width:4}
+svg.anim .eq{stroke:var(--acc);stroke-width:3.5;fill:var(--card)}
+svg.anim .eqd,svg.anim .eqf{fill:var(--acc)}
+svg.anim .cb{stroke:var(--acc);stroke-width:1.5;opacity:.8}
 </style>
 </head>
 <body>
@@ -273,6 +284,84 @@ function barSVG(stack,hl){
   return `<svg viewBox="0 0 340 160" class="bar"><rect x="0" y="74" width="60" height="12" rx="2" fill="#5b6472"/><rect x="58" y="62" width="14" height="36" rx="3" fill="#8b93a1"/><rect x="72" y="71" width="${Math.min(266,Math.max(x-72+34,150))}" height="18" rx="3" fill="#aab1bd"/>${parts}</svg>`;
 }
 
+
+/* ---------- exercise animations ---------- */
+// Each move is two poses of a stick figure, drawn in a 120-wide box with the floor at y=104, and animated between them.
+// Joints: head, neck, hip, elbow, hand, knee, foot, plus elbow2/hand2/knee2/foot2 for the far side (or the other side in a front view).
+// Pose b lists only the joints that move. eq is what the hands hold: bar, db (dumbbell) or cable (with one anchor per hand).
+const STAND={head:[58,16],neck:[58,26],hip:[58,60],knee:[59,82],foot:[58,104]};
+const FRONT={head:[60,16],neck:[60,26],hip:[60,62],knee:[52,84],foot:[50,104],knee2:[68,84],foot2:[70,104]};
+const ANIM={
+  bench:{label:'Bench press',eq:'bar',props:[[22,66,84,66],[30,66,30,104],[76,66,76,104]],
+    a:{head:[27,57],neck:[37,60],hip:[72,60],knee:[90,62],foot:[92,104],elbow:[52,76],hand:[52,51]},b:{elbow:[49,42],hand:[48,24]}},
+  incline:{label:'Incline press',eq:'bar',props:[[24,56,52,90],[52,90,66,90],[30,90,30,104],[62,90,62,104]],
+    a:{head:[24,46],neck:[31,54],hip:[56,84],knee:[77,82],foot:[79,104],elbow:[40,74],hand:[41,52]},b:{elbow:[37,38],hand:[36,18]}},
+  ohp:{label:'Shoulder press',eq:'bar',props:[[46,86,66,86],[47,86,47,40],[50,86,50,104],[64,86,64,104]],
+    a:{head:[56,28],neck:[56,38],hip:[56,82],knee:[78,82],foot:[78,104],elbow:[67,54],hand:[65,36]},b:{elbow:[62,22],hand:[60,4]}},
+  squat:{label:'Squat',eq:'bar',
+    a:{...STAND,elbow:[66,38],hand:[61,28]},b:{head:[52,40],neck:[54,50],hip:[44,78],knee:[70,82],elbow:[62,62],hand:[57,52]}},
+  legpress:{label:'Leg press',eq:'platform',props:[[18,94,34,60],[18,94,50,94]],
+    a:{head:[25,50],neck:[29,60],hip:[44,88],knee:[62,58],foot:[78,70],elbow:[42,76],hand:[52,88]},b:{knee:[70,70],foot:[95,56]}},
+  hinge:{label:'Deadlift or hip hinge',eq:'bar',
+    a:{...STAND,elbow:[59,44],hand:[60,62]},b:{head:[87,45],neck:[78,50],hip:[50,62],elbow:[78,68],hand:[76,86]}},
+  backext:{label:'Back extension',props:[[36,104,56,66],[56,66,64,66]],
+    a:{head:[80,24],neck:[74,32],hip:[58,62],knee:[48,84],foot:[38,104],elbow:[82,42],hand:[74,46]},b:{head:[92,74],neck:[84,68],elbow:[90,80],hand:[82,82]}},
+  curl:{label:'Curl',eq:'db',a:{...STAND,elbow:[60,54],hand:[63,78]},b:{hand:[70,34]}},
+  front:{label:'Front raise',eq:'db',a:{...STAND,elbow:[59,50],hand:[60,74]},b:{elbow:[76,30],hand:[94,28]}},
+  lateral:{label:'Lateral raise',eq:'db',front:1,
+    a:{...FRONT,elbow:[50,46],hand:[48,66],elbow2:[70,46],hand2:[72,66]},b:{elbow:[41,30],hand:[22,30],elbow2:[79,30],hand2:[98,30]}},
+  fly:{label:'Cable fly',eq:'cable',front:1,cable:[[4,6],[116,6]],
+    a:{...FRONT,elbow:[37,34],hand:[18,40],elbow2:[83,34],hand2:[102,40]},b:{elbow:[47,50],hand:[58,62],elbow2:[73,50],hand2:[62,62]}},
+  pulldown:{label:'Lat pulldown',eq:'cable',cable:[[60,-12]],props:[[46,86,66,86],[50,86,50,104],[64,86,64,104]],
+    a:{head:[56,34],neck:[56,44],hip:[56,84],knee:[78,84],foot:[78,104],elbow:[60,24],hand:[60,6]},b:{elbow:[70,62],hand:[64,42]}},
+  sapd:{label:'Straight-arm pulldown',eq:'cable',cable:[[104,-12]],a:{...STAND,elbow:[74,18],hand:[88,6]},b:{elbow:[62,46],hand:[66,64]}},
+  prow:{label:'Chest-supported row',eq:'db',props:[[44,82,86,54],[50,78,50,104],[80,58,80,104]],
+    a:{head:[86,38],neck:[78,46],hip:[48,70],knee:[40,90],foot:[30,104],elbow:[80,64],hand:[80,84]},b:{elbow:[66,42],hand:[76,60]}},
+  cablerow:{label:'Row',eq:'cable',cable:[[118,46]],a:{...STAND,elbow:[74,44],hand:[92,46]},b:{elbow:[48,48],hand:[64,48]}},
+  triext:{label:'Overhead triceps extension',eq:'cable',cable:[[14,100]],a:{...STAND,elbow:[60,6],hand:[46,16]},b:{hand:[62,-12]}},
+  calf:{label:'Calf raise',props:[[50,104,70,104]],
+    a:{...STAND,elbow:[59,44],hand:[60,62]},b:{head:[58,6],neck:[58,16],hip:[58,50],knee:[59,73],elbow:[59,34],hand:[60,52]}},
+  crunch:{label:'Cable crunch',eq:'cable',cable:[[62,-12]],
+    a:{head:[60,30],neck:[60,40],hip:[60,74],knee:[60,104],foot:[84,104],elbow:[67,30],hand:[62,22]},b:{head:[84,68],neck:[78,62],elbow:[86,56],hand:[80,48]}},
+  revcrunch:{label:'Reverse crunch',
+    a:{head:[19,95],neck:[28,98],hip:[66,98],knee:[84,80],foot:[100,88],elbow:[44,101],hand:[58,101]},b:{hip:[62,90],knee:[54,66],foot:[70,56]}},
+  legext:{label:'Leg extension',props:[[40,84,62,84],[41,84,41,40],[46,84,46,104],[58,84,58,104]],
+    a:{head:[50,34],neck:[50,44],hip:[50,80],knee:[74,80],foot:[74,104],elbow:[52,62],hand:[60,76]},b:{foot:[98,80]}},
+  legcurl:{label:'Leg curl',props:[[40,84,62,84],[41,84,41,40],[46,84,46,104],[58,84,58,104]],
+    a:{head:[50,34],neck:[50,44],hip:[50,80],knee:[74,80],foot:[98,80],elbow:[52,62],hand:[60,76]},b:{foot:[70,103]}}
+};
+// Pick a move from the exercise name. The trainer can override it per exercise.
+const GUESS=[[/incline.*(bench|press)/,'incline'],[/bench|chest press|push.?up/,'bench'],[/shoulder press|overhead press|military|\bohp\b/,'ohp'],
+  [/lateral raise/,'lateral'],[/front raise/,'front'],[/fly/,'fly'],[/straight.?arm/,'sapd'],[/pull.?down|pull.?up|chin.?up/,'pulldown'],
+  [/tricep|skull/,'triext'],[/hamstring|leg curl/,'legcurl'],[/curl/,'curl'],[/back ext|hyperext/,'backext'],[/leg ext/,'legext'],[/leg press/,'legpress'],
+  [/squat|lunge/,'squat'],[/deadlift|rdl|good morning|hip hinge/,'hinge'],[/calf/,'calf'],[/reverse crunch|leg raise|knee raise/,'revcrunch'],
+  [/crunch|sit.?up/,'crunch'],[/chest.supported|db row|dumbbell row/,'prow'],[/row/,'cablerow']];
+function animKey(ex){
+  if(ex.anim==='none')return '';
+  if(ex.anim&&ANIM[ex.anim])return ex.anim;
+  const n=String(ex.name||'').toLowerCase(),g=GUESS.find(x=>x[0].test(n));
+  return g?g[1]:'';
+}
+// still: 'a' or 'b' draws one pose without motion (used for checking the drawings).
+function animSVG(key,still){
+  const d=ANIM[key];if(!d)return '';
+  const A=d.a,B={...d.a,...d.b},P=still==='b'?B:A,T=still?P:B;
+  const mv=(attr,v1,v2)=>still||v1===v2?'':`<animate attributeName="${attr}" values="${v1};${v2};${v1}" dur="2.6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines=".4 0 .6 1;.4 0 .6 1"/>`;
+  const line=(p,q,cls)=>P[p]&&P[q]?`<line class="${cls}" x1="${P[p][0]}" y1="${P[p][1]}" x2="${P[q][0]}" y2="${P[q][1]}">${mv('x1',P[p][0],T[p][0])}${mv('y1',P[p][1],T[p][1])}${mv('x2',P[q][0],T[q][0])}${mv('y2',P[q][1],T[q][1])}</line>`:'';
+  const far=d.front?'bd':'bd far';
+  let h=`<line class="fl" x1="2" y1="105" x2="118" y2="105"/>`+(d.props||[]).map(r=>`<line class="pr" x1="${r[0]}" y1="${r[1]}" x2="${r[2]}" y2="${r[3]}"/>`).join('');
+  h+=line('hip','knee2',far)+line('knee2','foot2',far)+line('neck','elbow2',far)+line('elbow2','hand2',far);
+  h+=line('neck','hip','bd')+line('hip','knee','bd')+line('knee','foot','bd')+line('neck','elbow','bd')+line('elbow','hand','bd');
+  h+=`<circle class="hd" cx="${P.head[0]}" cy="${P.head[1]}" r="8">${mv('cx',P.head[0],T.head[0])}${mv('cy',P.head[1],T.head[1])}</circle>`;
+  ['hand','hand2'].forEach((k,i)=>{if(!P[k])return;const x=P[k][0],y=P[k][1],x2=T[k][0],y2=T[k][1];
+    if(d.eq==='bar')h+=`<circle class="eq" cx="${x}" cy="${y}" r="7">${mv('cx',x,x2)}${mv('cy',y,y2)}</circle><circle class="eqd" cx="${x}" cy="${y}" r="2">${mv('cx',x,x2)}${mv('cy',y,y2)}</circle>`;
+    if(d.eq==='db')h+=`<rect class="eqf" x="${x-6}" y="${y-3.5}" width="12" height="7" rx="2">${mv('x',x-6,x2-6)}${mv('y',y-3.5,y2-3.5)}</rect>`;
+    if(d.eq==='cable'){const c=d.cable[i]||d.cable[0];h+=`<line class="cb" x1="${c[0]}" y1="${c[1]}" x2="${x}" y2="${y}">${mv('x2',x,x2)}${mv('y2',y,y2)}</line><circle class="eqd" cx="${x}" cy="${y}" r="3">${mv('cx',x,x2)}${mv('cy',y,y2)}</circle>`}});
+  if(d.eq==='platform'){const x=P.foot[0]+5,y=P.foot[1],x2=T.foot[0]+5,y2=T.foot[1];
+    h+=`<line class="eq" x1="${x}" y1="${y-13}" x2="${x}" y2="${y+11}">${mv('x1',x,x2)}${mv('x2',x,x2)}${mv('y1',y-13,y2-13)}${mv('y2',y+11,y2+11)}</line>`}
+  return `<svg class="anim" viewBox="0 -16 120 124" role="img" aria-label="${esc(d.label)} animation">${h}</svg>`;
+}
+
 /* ---------- views ---------- */
 const V={};
 V.today=()=>S.session?vSession():vStart();
@@ -334,7 +423,9 @@ function vSession(){
   const tp=tips(ex).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
   return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
-  <div class="chips scroll">${chips}</div>${hero}
+  <div class="chips scroll">${chips}</div>
+  ${animKey(ex)?`<div class="card" style="padding:10px 14px"><div class="row" data-act="demo"><div class="grow sm b">${esc(ex.name)}</div><span class="sm" style="color:var(--acc)">${U.demo?'Hide move':'Show move'}</span></div>${U.demo?animSVG(animKey(ex)):''}</div>`:''}
+  ${hero}
   <h2>${ex.nw?'Rotation':'Rotation, heaviest first'}</h2>${list}${tp}
   <p class="mut sm" style="text-align:center">Tap a circle to log a set at the planned reps. Tap it again to enter the reps you actually did; the suggested weight adjusts from that. Tap a weight to set it by hand.</p>`;
 }
@@ -363,7 +454,12 @@ V.workouts=()=>locked()?lockView():`<h1>Plan</h1>${groupsView()}<h2>Workouts</h2
     <div><label class="f">Reps from</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.reps" value="${e.reps}"></div>
     <div><label class="f">Reps to</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.top" value="${e.top||''}" placeholder="—"></div>
     <div><label class="f">Bar (${unit()})</label><input inputmode="decimal" data-num data-bind="exercises.${i}.bar" value="${fmt(e.bar)}"></div></div>
-    <div class="chips" style="margin-top:10px"><button class="chip ${e.pl?'on':''}" data-act="togPl" data-id="${e.id}">Plate math ${e.pl?'on':'off'}</button><button class="chip ${e.nw?'on':''}" data-act="togNw" data-id="${e.id}">No weight ${e.nw?'on':'off'}</button></div></div>`).join('')}
+    <div class="chips" style="margin-top:10px"><button class="chip ${e.pl?'on':''}" data-act="togPl" data-id="${e.id}">Plate math ${e.pl?'on':'off'}</button><button class="chip ${e.nw?'on':''}" data-act="togNw" data-id="${e.id}">No weight ${e.nw?'on':'off'}</button></div>
+    <div class="row" style="margin-top:10px;align-items:flex-end"><div class="grow"><label class="f">Animation</label><select data-bind="exercises.${i}.anim" data-redraw>
+      <option value="">Match by name${!e.anim&&animKey(e)?' ('+esc(ANIM[animKey(e)].label)+')':''}</option>
+      ${Object.keys(ANIM).map(k=>`<option value="${k}" ${e.anim===k?'selected':''}>${esc(ANIM[k].label)}</option>`).join('')}
+      <option value="none" ${e.anim==='none'?'selected':''}>None</option></select></div>
+      <div style="width:84px;flex:none">${animKey(e)?animSVG(animKey(e)).replace('class="anim"','class="anim" style="height:64px"'):''}</div></div></div>`).join('')}
   <button class="btn ghost" data-act="addE">Add exercise</button>
   <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works). Turn No weight on for bodyweight exercises; the app then tracks reps only.</p>`;
 const pinBox=`<div class="row"><input id="pinIn" inputmode="numeric" placeholder="Trainer PIN" autocomplete="off" style="-webkit-text-security:disc"><button class="btn sm" data-act="unlock">Unlock</button></div>`;
@@ -464,6 +560,7 @@ const A={
     for(const id of s.ex){const ex=E(id);for(const pid of s.present){const v=suggest(ex,pid,s);
       if(v&&v!==wOf(pid,id)){(S.weights[pid]||(S.weights[pid]={}))[id]=v;changed=true}}}
     U.sel=null;save(changed?1:0);render()},
+  demo(){U.demo=!U.demo;render()},
   exSel(d){S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){U.sel=U.sel===d.pid?null:d.pid;render()},
   set(d){const s=S.session,ex=E(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
@@ -561,7 +658,8 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
   let v=t.value.trim();
   if('num' in t.dataset){v=Math.max(0,parseFloat(v)||0);if('int' in t.dataset)v=Math.round(v)}
   const k=t.dataset.bind.split('.');let o=S;for(let i=0;i<k.length-1;i++)o=o[k[i]]||(o[k[i]]={});o[k[k.length-1]]=v;
-  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.conflict=null;U.sync='';save();sync(true)}else save(1)});
+  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.conflict=null;U.sync='';save();sync(true)}else save(1);
+  if('redraw' in t.dataset)render()});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')A.addP()});
 
 /* ---------- Google Sheet sync ---------- */

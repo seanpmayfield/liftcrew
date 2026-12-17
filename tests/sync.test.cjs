@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -375,4 +375,25 @@ test('a trainer PIN locks the plan and a changed PIN locks the phone again',()=>
   assert.deepEqual([...p.parseWeeks('1-3, 5')],[1,2,3,5]);
   assert.equal(p.wkStr([5,1,2,3]),'1-3, 5');
   assert.equal(p.wkStr(undefined),'');
+});
+
+test('exercise animations match by name, can be overridden and draw every move',()=>{
+  const p=phone(()=>({}));
+  const expect={'Barbell Bench Press':'bench','Incline Barbell Bench Press':'incline','Seated Barbell Shoulder Press':'ohp','Cable Fly':'fly',
+    'DB Lateral Raise':'lateral','Cable Crunch':'crunch','DB Front Raise':'front','DB Curl':'curl','Overhead Cable Triceps Extension (Tue)':'triext',
+    'Standing Calf Raise':'calf','Back Extension':'backext','Reverse Crunch':'revcrunch','Neutral-Grip Lat Pulldown':'pulldown',
+    'Chest-Supported DB Row':'prow','Single-Arm Cable Lat Row':'cablerow','Straight-Arm Cable Pulldown':'sapd','DB Hammer Curl':'curl',
+    'Hack Squat':'squat','Leg Press':'legpress','Machine Romanian Deadlift':'hinge','Leg Extension':'legext','Hamstring Curl':'legcurl','Plank':''};
+  for(const name in expect)assert.equal(p.animKey({name}),expect[name],name);
+  assert.equal(p.animKey({name:'Plank',anim:'crunch'}),'crunch');      // trainer's choice wins
+  assert.equal(p.animKey({name:'Barbell Bench Press',anim:'none'}),'');
+  assert.equal(p.animKey({name:'Barbell Bench Press',anim:'gone'}),'bench'); // unknown choice falls back to the name
+  for(const key of Object.keys(p.ANIM)){
+    const moving=p.animSVG(key),still=p.animSVG(key,'b');
+    assert.match(moving,/^<svg class="anim"/,key);
+    assert.ok(moving.includes('<animate'),key+' should move');
+    assert.ok(!still.includes('<animate'),key+' still pose');
+    assert.ok(!/NaN|undefined/.test(moving+still),key+' has a missing joint');
+  }
+  assert.equal(p.animSVG('nope'),'');
 });
