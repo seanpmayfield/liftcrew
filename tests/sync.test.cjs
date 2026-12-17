@@ -35,12 +35,12 @@ class Sheet {
   }
 }
 
-function backend(){
+function backend(lock={waitLock(){},releaseLock(){}}){
   const tabs={};
   const book={getSheetByName:n=>tabs[n],insertSheet:n=>tabs[n]=new Sheet()};
   const ctx=vm.createContext({
     SpreadsheetApp:{getActiveSpreadsheet:()=>book,flush(){}},
-    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+    LockService:{getScriptLock:()=>lock},
     ContentService:{MimeType:{},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
     Date:{now:()=>100}
   });
@@ -178,4 +178,94 @@ test('a lost setup response is acknowledged on retry without another write',asyn
   assert.equal(writes,1);
   assert.equal(p.S.cfgDirty,false);
   assert.equal(p.S.cfgTs,send().ts);
+});
+
+test('legacy script receives only short rows and only acknowledged IDs leave the queue',async()=>{
+  const sent=[];
+  const p=phone(data=>{
+    if(!data)return {ok:true,ts:0,config:''};
+    sent.push(data);
+    return {ok:sent.length>1};
+  });
+  p.S.queue=[{id:'short',sets:Array(8).fill(2)},{id:'long',sets:Array(9).fill(1)}];
+  p.S.people=[{id:'a'}];p.save(1);
+  await p.sync();
+  assert.equal(p.S.queue.length,2);
+  await p.sync();
+  assert.deepEqual(sent.map(d=>[d.action,...d.rows.map(r=>r.id)]),[['log','short'],['log','short']]);
+  assert.equal(p.S.queue.length,1);
+  assert.equal(p.S.queue[0].id,'long');
+  assert.equal(p.S.cfgDirty,true);
+});
+
+test('simultaneous weight edits merge per lifter and exercise without dropping zero',async()=>{
+  const {send}=backend();
+  const a=phone(send),b=phone(send);
+  a.S.people=[{id:'a'},{id:'b'}];
+  a.S.weights={a:{x:5,y:2},b:{x:4}};
+  await a.sync();await b.sync();
+  a.S.weights.a.x=0;a.save(1);
+  b.S.weights.a.y=7;b.S.weights.b.x=10;b.save(1);
+  await Promise.all([a.sync(),b.sync()]);
+  const expected={a:{x:0,y:7},b:{x:10}};
+  assert.deepEqual(JSON.parse(send().config).weights,expected);
+  await a.sync();
+  for(const p of [a,b]){
+    assert.deepEqual(JSON.parse(JSON.stringify(p.S.weights)),expected);
+    assert.equal(p.S.cfgDirty,false);
+    assert.equal(p.U.conflict,null);
+  }
+});
+
+test('same weight edited differently or missing baseline requires a choice',async()=>{
+  const {send}=backend();
+  const a=phone(send),b=phone(send);
+  a.S.people=[{id:'p'}];a.S.weights={p:{x:5}};
+  await a.sync();await b.sync();
+  a.S.weights.p.x=8;a.save(1);await a.sync();
+  b.S.weights.p.x=9;b.save(1);await b.sync();
+  assert.equal(b.U.conflict,a.S.cfgTs);
+  assert.equal(b.S.weights.p.x,9);
+  delete b.S.cfgBase;b.S.weights.p={x:5,y:10};
+  await b.sync();
+  assert.equal(b.S.cfgDirty,true);
+  assert.deepEqual(JSON.parse(send().config).weights,{p:{x:8}});
+});
+
+test('choosing an empty sheet never writes phone setup back',async()=>{
+  const {send,tabs}=backend();
+  const p=phone(send);
+  p.S.people=[{id:'p'}];await p.sync();
+  tabs.Config.clear();p.S.weights={p:{x:9}};p.save(1);
+  await p.sync();
+  assert.equal(p.U.conflict,0);
+  await p.sync(true,{phone:false,ts:0});
+  assert.equal(send().config,'');
+  assert.equal(p.S.cfgDirty,true);
+  assert.match(p.U.sync,/no crew/);
+});
+
+test('lock timeouts produce JSON errors for reads and writes without releasing an unheld lock',()=>{
+  let releases=0;
+  const {send}=backend({waitLock(){throw Error('timeout')},releaseLock(){releases++}});
+  for(const reply of [send(),send({action:'log',rows:[]})]){
+    assert.equal(reply.ok,false);
+    assert.match(reply.error,/timeout/);
+  }
+  assert.equal(releases,0);
+});
+
+test('a stale phone defers a weight merge until the current workout ends',async()=>{
+  const {send}=backend();
+  const a=phone(send),b=phone(send);
+  a.S.people=[{id:'p'}];a.S.weights={p:{x:5,y:3}};
+  await a.sync();await b.sync();
+  a.S.weights.p.x=8;a.save(1);await a.sync();
+  b.S.tab='history';b.S.session={};b.S.weights.p.y=10;b.save(1);
+  await b.sync();
+  assert.equal(b.S.weights.p.x,5);
+  assert.equal(b.S.cfgDirty,true);
+  b.S.session=null;await b.sync();
+  assert.equal(b.S.weights.p.x,8);
+  assert.deepEqual(JSON.parse(send().config).weights,{p:{x:8,y:10}});
 });

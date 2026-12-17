@@ -53,15 +53,17 @@ function doPost(e) {
 // Read the revision and setup together. Flush writes before releasing the lock.
 function locked_(run) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  let acquired = false;
   try {
+    lock.waitLock(20000);
+    acquired = true;
     const result = run();
     SpreadsheetApp.flush();
     return out_(result);
   } catch (err) {
     return out_({ ok: false, error: String(err) });
   } finally {
-    lock.releaseLock();
+    if (acquired) lock.releaseLock();
   }
 }
 

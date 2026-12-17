@@ -51,13 +51,13 @@ Anyone who has the web app link can add rows, so share it only with the crew.
 
 ## Updating an existing sheet
 
-Update the script first. In **Extensions > Apps Script**, replace the script with the current `google-sheet-script.gs` and save. Go to **Deploy > Manage deployments**, edit the existing web app, choose **New version** and deploy. Keep the same URL. After the site updates, reopen the app twice online on each phone.
+Update the script to enable all sync features. In **Extensions > Apps Script**, replace the script with the current `google-sheet-script.gs` and save. Go to **Deploy > Manage deployments**, edit the existing web app, choose **New version** and deploy. Keep the same URL. After the site updates, reopen the app twice online on each phone.
 
-The updated app keeps changes on the phone until the updated script is available. Older app versions can send logs but cannot replace shared setup after the script upgrade. The Log tab adds columns for workouts longer than eight sets. Previously omitted sets are not restored automatically.
+With the original script, rows of up to eight sets still sync. Longer rows and setup changes stay on the phone until the script is updated. Older app versions can send logs but cannot replace shared setup after the script upgrade. The Log tab adds columns for workouts longer than eight sets. Previously omitted sets are not restored automatically.
 
 ## When setups differ
 
-If two phones edit the shared setup, the app keeps the conflicting copy on the phone. Finish any active workout, compare changes with your crew and choose **Use sheet setup** to discard local setup edits or **Use this phone’s setup** to replace the shared setup. This choice applies to the whole setup. Reapply any edits you want from the other copy. Workout logs sync separately.
+When two phones change different working weights, the app combines the edits using the last shared setup. It waits for an active workout to finish before applying the combined weights. If both phones change the same weight differently, other setup details differ, or the phone lacks a saved comparison copy, the app keeps the conflicting copy on the phone. Finish any active workout, compare changes with your crew and choose **Use sheet setup** to discard local setup edits or **Use this phone’s setup** to replace the shared setup. This choice applies to the whole setup. Reapply any edits you want from the other copy. Workout logs sync separately.
 
 An empty crew cannot replace the shared setup. Use the sheet copy to restore a crew removed by mistake.
 
