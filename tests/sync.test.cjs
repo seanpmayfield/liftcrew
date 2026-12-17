@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -531,4 +531,42 @@ test('kg inventory, empty bar and unloaded demos never invent plates',()=>{
   assert.equal(db(0).length,0);
   assert.equal(db(10).length,4);
   assert.ok(db(20)[0][2]>db(10)[0][2]);
+});
+
+
+test('every demo names and draws its muscle targets in the player and SVG fallback',()=>{
+  const {ANIM,targets,targetText,U,demoCard,animSVG}=phone(()=>({}));
+  U.demo=true;U.playDemo=false;
+  assert.deepEqual(Object.keys(targets).sort(),Object.keys(ANIM).sort());
+  for(const key of Object.keys(ANIM)){
+    const label=targetText(key);
+    assert.ok(label && !label.includes('undefined'),key);
+    assert.ok(demoCard({name:'Test',anim:key}).includes(label),key);
+    for(const still of ['a','b',null])assert.match(animSVG(key,still),/#ef343d/,key);
+  }
+  assert.equal(targetText('curl'),'Biceps');
+  assert.equal(targetText('legcurl'),'Hamstrings');
+  assert.equal(targetText('legext'),'Quadriceps');
+  assert.equal(targetText('triext'),'Triceps');
+});
+
+test('muscle masks distinguish opposing surfaces and mirror across both limbs',()=>{
+  const {athlete3D}=phone(()=>({}));
+  function sample(point,arm){
+    const fields={};
+    athlete3D.anatomy(point,arm,(name,value)=>{fields[name]=value});
+    for(const w of Object.values(fields))assert.ok(w>=0&&w<=1);
+    return fields;
+  }
+  for(const sign of [-1,1]){
+    const front=sample([sign*2.86,4.96,.63],1),back=sample([sign*2.86,4.96,-.23],1);
+    assert.ok(front.biceps>.8 && !front.triceps);
+    assert.ok(back.triceps>.8 && !back.biceps);
+    const thigh=sample([sign*1.34,-.91,.79],0),ham=sample([sign*1.34,-.91,-.48],0);
+    assert.ok(thigh.quads>.8 && !thigh.hamstrings);
+    assert.ok(ham.hamstrings>.8 && !ham.quads);
+    assert.ok(sample([sign*.96,5.6,1.17],0).chest>.8);
+    assert.ok(sample([sign*1.15,4.46,-.87],0).lats>.8);
+  }
+  assert.deepEqual(sample([.25,8.48,1.3],0),{});
 });

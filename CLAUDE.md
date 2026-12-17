@@ -86,6 +86,8 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 
 ## Exercise animations
 
+Keep targets keyed to ANIM. The legend, accessible canvas name, SVG highlight paths and 3D renderer use this mapping. anatomy evaluates muscle contours on the bind mesh before skinning. selectMuscles combines the relevant masks only on exercise changes. Leave equipment mask bytes zero. Check front, side and back views through a rep, including the SVG fallback.
+
 sessionDemo uses the highlighted row from rowsFor or the set open in the rep editor. Capture demoLoad before progression changes the weight. The local session.loads[exId][pid][j] snapshot keeps the original stack, colors and unit alongside sw without changing the Sheet format. Pass the same load to both renderers. Check switching lifters, editing past sets, kg rounding and empty bars.
 
 The primary renderer is a single reusable WebGL canvas. `athlete3D.rig(key,t,load)` solves joint positions in decimetres (Y up, Z forward). `motionPlayer` handles rep timing, pause, reduced motion, scrubbing and camera rotation. Keep the mesh embedded for offline use. Its packed little-endian layout is 12 bytes per vertex (3 signed 16-bit coordinates scaled by 2700, 3 bone indices, 2 explicit weight bytes and a palette index), then unsigned 16-bit triangle indices. Keep `ANIM`, `athlete3D.view`, and the rig in sync. Check all views, fixed contacts, joint continuity, and bar paths after movement edits.
