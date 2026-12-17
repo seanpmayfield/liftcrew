@@ -113,8 +113,10 @@ function saveConfig_(ts, config) {
 
   // A readable grid of everyone's working weights. The app overwrites this tab; edit weights in the app.
   const w = sheet_(WTS);
-  w.clear();
   const ex = config.exercises || [];
+  const columns = w.getMaxColumns();
+  if (ex.length + 1 > columns) w.insertColumnsAfter(columns, ex.length + 1 - columns);
+  w.clear();
   const grid = [['Name (' + config.settings.unit + ')'].concat(ex.map(x => x.name))];
   (config.people || []).forEach(p => {
     const mine = (config.weights || {})[p.id] || {};

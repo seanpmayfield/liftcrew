@@ -72,7 +72,7 @@ An empty crew cannot replace the shared setup. Use the sheet copy to restore a c
 
 ## Suggested weights
 
-Once someone has logged a set on an exercise, the app estimates their one-rep max and suggests their working weight at the start of each workout, based on the planned reps and that week's effort target. You can also type a one-rep max under Crew.
+Outside Hybrid PPL, once someone has logged a set on an exercise, the app estimates their one-rep max and suggests their working weight at the start of each workout, based on the planned reps and that week's effort target. You can also type a one-rep max under Crew.
 
 - One tap logs the planned reps, which is the middle of the range. Tap again to enter what you actually did.
 - Fall short of the range and the estimate drops and the remaining sets get lighter straight away.
@@ -80,6 +80,26 @@ Once someone has logged a set on an exercise, the app estimates their one-rep ma
 - Tap a weight to set it by hand. A hand-set weight is left alone for that workout and becomes the new basis.
 
 Turn **No weight** on (under Workouts) for bodyweight exercises. The app then tracks reps only.
+
+## Hybrid PPL
+
+If you use crew sync, [update the existing Apps Script deployment](#updating-an-existing-sheet) first. The Weights tab may need extra columns for the 24 exercises. Reopen the app twice online on every phone before training.
+
+1. On one trainer phone, finish any active workout and select the group whose members and presets you want. Open **Plan → Setup → Install 12-week Hybrid PPL**. This creates a separate group. If you had no groups, your original plan stays under **Everyone**. Your history and pending logs stay on the phone.
+2. Choose a Monday for week 1 or leave it blank to change weeks manually on **Today**. After syncing, select **Hybrid PPL** on the other phones. Each phone remembers its own group.
+3. Open a day under **Weekly template** to check the order, targets and current loads. Use **Edit** to adjust sets, reps and the increase for that exercise. These targets belong to this group. Matching names reuse the same equipment settings, working weights and maxes across groups. Check plate math and set starting weights under **Crew** before training.
+
+| Day | Training |
+| --- | --- |
+| Monday | Push |
+| Tuesday | Accessories, with 3–4 reps in reserve |
+| Wednesday | Pull |
+| Friday | Legs, starting with Hack Squat in weeks 1–6 and Leg Press in weeks 7–12 |
+| Thursday, Saturday and Sunday | Rest, with the option to train or change a date on Calendar |
+
+One tap logs the middle of the range. Tap again to record your actual reps. **Finish** shows each earned increase before you confirm. Reach the top of the range with good form on every set at the same prescribed weight. For 3 × 6–10, 10/10/10 qualifies and 10/10/9 does not. Partial, mixed-weight, bodyweight and approximate loads earn no increase. The default step is 5 lb or 2.5 kg. Set it to 0 to disable increases.
+
+Each lifter progresses independently on the next use of that exercise, including Cable Crunch on Monday and Friday. Hybrid PPL uses working weights and leaves 1-rep max estimates alone. Weeks 6 and 12 reduce loads by 10% by default, adjustable in Setup. Changes made in a deload workout last only for that session. Ordinary working weights resume afterward.
 
 ## Trainer planner
 

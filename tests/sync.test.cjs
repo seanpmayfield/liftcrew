@@ -49,11 +49,11 @@ function backend(lock={waitLock(){},releaseLock(){}}){
   return {tabs,send};
 }
 
-function phone(send){
-  const noop=()=>{},modelScript=new EventTarget();
+function phone(send,{confirm,alert}={}){
+  const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{}};
   const ctx=vm.createContext({
-    document:{addEventListener:noop,querySelector:s=>s==='#athleteModel'?modelScript:{}},window:{addEventListener:noop},
-    location:{hostname:'localhost'},navigator:{},localStorage:{getItem:noop,setItem:noop},
+    document:{addEventListener:noop,querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},window:{addEventListener:noop},
+    confirm,alert,location:{hostname:'localhost'},navigator:{},localStorage:{getItem:noop,setItem:noop},
     requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
       assert.equal(url,'mock');
@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return {modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
+  return {fields,modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -828,4 +828,211 @@ test('members with different stacks share the same sleeve and framing',()=>{
   const rows=[{stack:[45,45,25,10,5,2.5]},{stack:[]}];
   const layout=r=>barSVG(r.stack,0,rows).match(/data-tip="[^"]+" data-collar="[^"]+" viewBox="[^"]+"/)[0];
   assert.equal(layout(rows[0]),layout(rows[1]));
+});
+
+function hybridPhone(send=backend().send){
+  const dialogs={accepted:true,alerts:[]};
+  const p=phone(send,{confirm:()=>dialogs.accepted,alert:m=>dialogs.alerts.push(m)});
+  p.S.settings.syncUrl='';
+  p.S.people=[{id:'a',name:'Example A'},{id:'b',name:'Example B'}];
+  p.A.hybrid();
+  return {...p,dialogs};
+}
+
+function beginHybrid(p,index=0,week=1){
+  p.S.tab='today';
+  p.U.present=['a','b'];
+  p.U.week=week;
+  p.U.workout=p.gWorkouts()[index].id;
+  p.A.start();
+  return p.S.session;
+}
+
+// Use the same midpoint tap and correction path as the phone.
+function logReps(p,pid,reps){
+  const id=p.S.session.cur;
+  for(const n of reps){
+    const j=p.S.session.sets[id]?.[pid]?.length||0;
+    p.A.set({pid,j});
+    p.A.set({pid,j});
+    p.fields['#rIn'].value=n;
+    p.A.rDone();
+  }
+}
+
+test('Hybrid install is optional, trainer-only and preserves earlier templates, exercise IDs and logs',()=>{
+  let accept=false;
+  const p=phone(()=>({}),{confirm:()=>accept,alert:()=>{}}),{S,A}=p;
+  S.people=[{id:'a',name:'Example'}];
+  const old=S.exercises[0];
+  old.name='  BARBELL bench press ';old.sets=5;old.bar=35;
+  S.weights.a={[old.id]:135};
+  S.orm.a={[old.id]:200};
+  S.schedule={'2026-03-10':{rest:true}};
+  S.program={weeks:[{phase:'Other'}]};
+  S.history=[{id:'hist'}];S.queue=[{id:'pending'}];
+  A.hybrid();assert.equal(S.groups.length,0);
+  accept=true;S.pin=p.hash('1234');A.hybrid();assert.equal(S.groups.length,0);
+  S.tr=true;S.session={id:'unfinished'};A.hybrid();assert.equal(S.groups.length,0);
+  assert.equal(S.session.id,'unfinished');
+  S.session=null;
+  const previous=JSON.stringify(p.cfg());
+  A.hybrid();A.hybrid();
+  assert.equal(S.groups.length,2);
+  const [original,hybrid]=S.groups;
+  assert.equal(p.grp(),hybrid);
+  assert.equal(JSON.stringify(original.schedule),JSON.stringify(S.schedule));
+  assert.equal(original.program.weeks[0].phase,'Other');
+  assert.equal(hybrid.schedule,undefined);
+  assert.equal(p.gWorkouts()[0].ex[0],old.id);
+  assert.equal(hybrid.program.hybrid[old.id].sets,3);
+  assert.equal(old.sets,5);assert.equal(old.bar,35);
+  assert.equal(S.weights.a[old.id],135);assert.equal(S.orm.a[old.id],200);
+  assert.equal(S.history[0].id,'hist');assert.equal(S.queue[0].id,'pending');
+  assert.equal(S.cfgDirty,true);
+  A.pickG({id:original.id});
+  assert.equal(JSON.stringify(p.gWorkouts()),JSON.stringify(JSON.parse(previous).workouts));
+  assert.equal(p.datedPlan('2026-03-10').rest,true);
+});
+
+test('Hybrid PPL matches the four-day split across 12 weeks, including the leg swap and rest overrides',()=>{
+  const p=hybridPhone(),g=p.grp(),days=p.gWorkouts();
+  g.start='2026-03-02';
+  assert.equal(days.length,5);
+  assert.equal(new Set(days.flatMap(w=>w.ex)).size,24);
+  assert.equal(days[0].ex[5],days[3].ex[5]);
+  const date=d=>new Date(Date.parse(g.start)+d*864e5).toISOString().slice(0,10);
+  for(let week=1;week<=12;week++){
+    const monday=(week-1)*7;
+    const {phase,choices}=p.datedPlan(date(monday));
+    assert.equal(phase.phase,[6,12].includes(week)?'DELOAD':week<=2?'BASELINE':'PROGRESSION');
+    assert.equal(p.effort(phase.note,'Monday'),[2.5,2.5,1.5,1.5,1.5,3.5,2,2,1.5,1.5,1.5,3.5][week-1]);
+    assert.equal(p.effort(phase.note,'Tuesday'),3.5);
+    assert.equal(choices.length,4);
+    for(const [day,index] of [[0,0],[1,1],[2,2],[4,week<=6?3:4]]){
+      const plan=p.datedPlan(date(monday+day));
+      assert.equal(plan.workout.id,days[index].id);
+      assert.equal(plan.ids.length,6);
+    }
+    for(const offset of [3,5,6])assert.equal(p.datedPlan(date(monday+offset)).rest,true);
+  }
+  assert.equal(p.datedPlan(date(84)).outside,true);
+  p.U.date=date(3);p.saveDay({id:days[0].id});
+  assert.equal(p.datedPlan(date(3)).workout.id,days[0].id);
+  assert.equal(p.datedPlan(date(3)).rest,false);
+  p.U.plan='setup';p.U.previewWeek=6;
+  const preview=()=>p.V.workouts().split('id="hybridPreview"')[1].split('<h2>Groups')[0];
+  assert.match(preview(),/Hack Squat/);assert.doesNotMatch(preview(),/Leg Press/);
+  p.U.previewWeek=7;
+  assert.match(preview(),/Leg Press/);assert.doesNotMatch(preview(),/Hack Squat/);
+});
+
+test('Hybrid increases apply independently only on confirmed finish and carry to the next exposure',()=>{
+  const p=hybridPhone(),{S,A}=p,id=p.gWorkouts()[0].ex[5];
+  S.weights.a={[id]:50};S.weights.b={[id]:70};
+  S.orm.a={[id]:250};
+  p.grp().program.hybrid[id].inc=2.5;
+  beginHybrid(p);A.exSel({id});
+  logReps(p,'a',[21,20,22]);logReps(p,'b',[20,20,19]);
+  assert.equal(S.weights.a[id],50);assert.equal(S.orm.a[id],250);
+  p.dialogs.accepted=false;A.finish();
+  assert.equal(S.weights.a[id],50);assert.equal(S.history.length,0);
+  p.dialogs.accepted=true;S.cfgDirty=false;A.finish();
+  assert.equal(S.cfgDirty,true);
+  assert.equal(S.weights.a[id],52.5);assert.equal(S.weights.b[id],70);
+  assert.equal(S.history[0].rows.find(r=>r.person==='Example A').weight,50);
+  assert.equal(S.queue.length,2);
+  beginHybrid(p,3);A.exSel({id});
+  assert.equal(p.rowsFor(S.exercises.find(e=>e.id===id)).rows.find(r=>r.pid==='a').actual,52.5);
+  logReps(p,'a',[20,20]);
+  A.finish();
+  assert.equal(S.weights.a[id],52.5);
+});
+
+test('Hybrid rejects mixed and approximate loads, including a request corrected after logging',()=>{
+  const p=hybridPhone(),{S,A}=p,id=p.gWorkouts()[0].ex[0];
+  S.weights.a={[id]:135};S.weights.b={[id]:138};
+  beginHybrid(p);
+  logReps(p,'a',[10]);A.tip({pid:'a',w:140});logReps(p,'a',[10,10]);
+  logReps(p,'b',[10,10,10]);
+  assert.deepEqual([...S.session.sw[id].b],[140,140,140]);
+  A.tip({pid:'b',w:140});A.finish();
+  assert.equal(S.weights.a[id],140);assert.equal(S.weights.b[id],140);
+  const log=S.queue.filter(r=>r.person==='Example A');
+  assert.deepEqual(Array.from(log,r=>[r.weight,...r.sets]),[[135,10],[140,10,10]]);
+  assert.equal(new Set(S.queue.map(r=>r.id)).size,3);
+});
+
+test('Hybrid deload previews and edits use session weights, then restore normal loads and presets',()=>{
+  const p=hybridPhone(),{S,U,A}=p,g=p.grp(),id=p.gWorkouts()[0].ex[0],ex=S.exercises.find(e=>e.id===id);
+  S.weights.a={[id]:200};S.orm.a={[id]:300};g.presets[id]=150;
+  g.program.deloadPct=20;
+  U.plan='setup';U.previewWeek=6;
+  assert.match(p.V.workouts(),/Example A 160 lb · Example B 120 lb/);
+  U.week=6;g.week=6;U.date='2026-03-02';U.plan='calendar';
+  assert.match(p.V.workouts(),/3 × 6–10 · 160 lb/);
+  const before=JSON.stringify(p.cfg());
+  beginHybrid(p,0,6);S.cfgDirty=false;
+  assert.deepEqual(Array.from(p.rowsFor(ex).rows,r=>r.actual),[160,120]);
+  A.wEdit({pid:'a'});assert.equal(U.sheet.val,160);
+  p.fields['#wIn'].value=155;A.wDone();
+  A.tip({pid:'b',w:125});
+  logReps(p,'a',[10,10,10]);logReps(p,'b',[4]);
+  assert.equal(S.cfgDirty,false);
+  A.finish();
+  assert.equal(JSON.stringify(p.cfg()),before);
+  assert.deepEqual(Array.from(S.queue,r=>r.weight),[155,125]);
+  beginHybrid(p,0,7);
+  assert.deepEqual(Array.from(p.rowsFor(ex).rows,r=>r.actual),[200,150]);
+  A.pickG({id:S.groups[0].id}); // A different group cannot change this session's targets or presets.
+  logReps(p,'b',[10,10,10]);A.finish();
+  assert.equal(S.weights.b[id],155);
+  assert.equal(g.presets[id],150);
+});
+
+test('Hybrid requires a plate weight, respects zero increments and does not promote cleared or unloaded sets',()=>{
+  const p=hybridPhone(),{S,A}=p,[bench,incline,press,fly]=p.gWorkouts()[0].ex;
+  p.grp().program.hybrid[incline].inc=0;
+  S.weights.a={[incline]:100,[press]:80};
+  beginHybrid(p);A.set({pid:'a',j:0});
+  assert.match(p.dialogs.alerts[0],/weight/);
+  assert.equal(S.session.sets[bench].a.length,0);
+  A.exSel({id:incline});logReps(p,'a',[12,12,12]);
+  A.exSel({id:press});logReps(p,'a',[12,12,12]);
+  A.set({pid:'a',j:1});A.rClear();
+  assert.equal(S.session.sw[press].a.length,2);
+  assert.equal(S.session.loads[press].a.length,2);
+  A.exSel({id:fly});logReps(p,'a',[15,15,15]);
+  A.finish();
+  assert.equal(S.weights.a[incline],100);assert.equal(S.weights.a[press],80);
+  assert.equal(S.weights.a[fly],undefined);
+  assert.equal(S.queue.length,3);
+  assert.equal(S.queue[2].weight,0);
+});
+
+test('Hybrid sync expands the Weights grid, shares targets and merges two phones’ independent increases',async()=>{
+  const {tabs,send}=backend();
+  const a=hybridPhone(send),second=phone(send,{confirm:()=>true});
+  const g=a.grp(),id=a.gWorkouts()[0].ex[0];
+  g.program.hybrid[id].inc=10;
+  a.S.weights={a:{[id]:100},b:{[id]:120}};
+  a.S.settings.syncUrl='mock';
+  await a.sync();await second.sync();
+  assert.equal(tabs.Weights.columns,a.S.exercises.length+1);
+  assert.ok(tabs.Weights.columns>26);
+  for(const p of [a,second]){
+    p.A.pickG({id:g.id});
+    assert.equal(p.grp().program.hybrid[id].inc,10);
+    p.S.settings.syncUrl='';
+    beginHybrid(p);
+    logReps(p,p===a?'a':'b',[10,10,10]);
+    p.A.finish();
+    p.S.settings.syncUrl='mock';
+  }
+  await a.sync();await second.sync();await a.sync();
+  assert.deepEqual(JSON.parse(send().config).weights,{a:{[id]:110},b:{[id]:130}});
+  assert.equal(a.S.weights.b[id],130);
+  assert.equal(tabs.Log.rows.length,3);
+  assert.deepEqual(tabs.Log.rows.slice(1).map(r=>r[5]),[100,120]);
+  assert.equal(a.S.queue.length+second.S.queue.length,0);
 });

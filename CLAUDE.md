@@ -121,6 +121,10 @@ The workout demo is always shown and has no controls: `demoCard()` returns only 
 
 ## Program weeks
 
+Hybrid PPL is an opt-in trainer template in Plan → Setup. `installHybrid()` creates a group and five workout templates, preserving the original plan in Everyone if needed. Its group program stores `hybrid[exerciseId]` targets (sets, reps, top and optional inc) and `deloadPct`. `prescribed()` overlays targets without editing the shared exercise. Keep names, equipment, weights and maxes shared. Keep start dates, week filters and one-day overrides on the existing calendar path.
+
+Hybrid sessions snapshot targets and presets. `hybridLoad()` powers previews and reduced starting loads. Deload edits go to local `session.reduced`. Never use 1RM suggestions or learning in Hybrid. At confirmed Finish, `earned()` checks all reps, the actual set weights in `sw` and each requested weight in `loads` against the current working weight. Apply earned increases with the same save as the history and queue. No new log fields are sent. The Apps Script must grow the Weights grid to fit every shared exercise.
+
 `S.program.weeks` is an optional list of `{phase, note}`, one per week, and `S.settings.week` is the current week. When a program exists, the start screen shows a week selector, a workout with a `weeks` list only appears in those weeks, and the session name is prefixed with the week ("Wk 3 · Monday · Push"). The start screen preselects the workout whose name begins with today's weekday. The program, the week and the crew travel with the shared setup in the Google Sheet; they are not hard-coded in the app.
 
 ## Workout flow
