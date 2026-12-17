@@ -1,0 +1,181 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const script = fs.readFileSync('google-sheet-script.gs','utf8');
+const app = fs.readFileSync('index.html','utf8').split('<script>')[1].split('</script>')[0];
+
+// In-memory Apps Script services. No network or real spreadsheet.
+class Sheet {
+  rows = [];
+  columns = 26;
+  getMaxColumns(){return this.columns}
+  insertColumnsAfter(i,n){assert.equal(i,this.columns);this.columns+=n}
+  getLastColumn(){return Math.max(0,...this.rows.map(r=>r.length))}
+  getLastRow(){return this.rows.length}
+  setFrozenRows(){}
+  hideColumns(){}
+  clear(){this.rows=[]}
+  appendRow(row){this.rows.push(Array.from(row))}
+  getRange(r,c,h=1,w=1){
+    const cell=(i,j)=>this.rows[r-1+i]?.[c-1+j]??'';
+    return {
+      getValue:()=>cell(0,0),
+      getValues:()=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>cell(i,j))),
+      setValues:values=>{
+        assert.ok(c+w-1<=this.columns);
+        assert.equal(values.length,h);
+        values.forEach((row,i)=>{
+          assert.equal(row.length,w);
+          const target=this.rows[r-1+i]??=[];
+          row.forEach((v,j)=>target[c-1+j]=v);
+        });
+      }
+    };
+  }
+}
+
+function backend(){
+  const tabs={};
+  const book={getSheetByName:n=>tabs[n],insertSheet:n=>tabs[n]=new Sheet()};
+  const ctx=vm.createContext({
+    SpreadsheetApp:{getActiveSpreadsheet:()=>book,flush(){}},
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+    ContentService:{MimeType:{},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
+    Date:{now:()=>100}
+  });
+  vm.runInContext(script,ctx);
+  const send=data=>data?ctx.doPost({postData:{contents:JSON.stringify(data)}}):ctx.doGet();
+  return {tabs,send};
+}
+
+function phone(send){
+  const noop=()=>{};
+  const ctx=vm.createContext({
+    document:{addEventListener:noop,querySelector:()=>({})},window:{addEventListener:noop},
+    location:{hostname:'localhost'},navigator:{},localStorage:{getItem:noop,setItem:noop},
+    setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
+    fetch:async(url,options)=>{
+      assert.equal(url,'mock');
+      const reply=await send(options.body&&JSON.parse(options.body));
+      return {json:async()=>reply};
+    }
+  });
+  vm.runInContext(app,ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,sync,save})",ctx);
+}
+
+test('two phones keep conflicting edits until a version-checked choice',async()=>{
+  const {send}=backend();
+  const a=phone(send),b=phone(send);
+  a.S.people=[{id:'p',name:'Test'}];
+  await a.sync();
+  await b.sync();
+  assert.equal(b.S.people[0].name,'Test');
+  const baseTs=b.S.cfgTs;
+  a.S.people[0].name='A';a.save(1);
+  b.S.people[0].name='B';b.save(1);
+  await Promise.all([a.sync(),b.sync()]);
+  assert.equal(a.S.cfgTs,baseTs+1);
+  assert.equal(b.U.conflict,a.S.cfgTs);
+  assert.equal(b.S.people[0].name,'B');
+  assert.equal(JSON.parse(send().config).people[0].name,'A');
+  const oldChoice={phone:true,ts:b.U.conflict};
+  a.S.people[0].name='C';a.save(1);await a.sync();
+  await b.sync(true,oldChoice);
+  assert.equal(JSON.parse(send().config).people[0].name,'C');
+  await b.sync(true,{phone:true,ts:b.U.conflict});
+  assert.equal(JSON.parse(send().config).people[0].name,'B');
+  assert.equal(b.S.cfgDirty,false);
+});
+
+test('empty crew cannot erase shared setup, logs still sync and crew can be restored',async()=>{
+  const {tabs,send}=backend();
+  const p=phone(send);
+  await p.sync();
+  assert.equal(send().config,'');
+  p.S.people=[{id:'p',name:'Test'}];await p.sync();
+  const original=send();
+  p.S.people=[];p.save(1);
+  p.S.queue=[{id:'x',sets:[6]}];await p.sync();
+  assert.equal(tabs.Log.rows.length,2);
+  assert.equal(send({action:'configV2',baseTs:original.ts,config:{people:[]}}).ok,false);
+  assert.equal(send({action:'config',ts:999,config:{people:[]}}).ok,false);
+  assert.deepEqual(send(),original);
+  await p.sync(true,{phone:false,ts:p.U.conflict});
+  assert.equal(p.S.people.length,1);
+  assert.equal(p.S.cfgDirty,false);
+});
+
+test('extend an existing log beyond grid width, keep total and deduplicate retries',()=>{
+  const {tabs,send}=backend();
+  send({action:'log',rows:[{id:'old',sets:[1]}]});
+  const batch={action:'logV2',rows:[{id:'a',sets:Array(21).fill(3)},{id:'b',sets:[0,2]}]};
+  assert.ok(send(batch).ok);
+  assert.ok(send(batch).ok);
+  const rows=tabs.Log.rows;
+  assert.equal(rows.length,4);
+  assert.equal(rows[0][28],'Set 21');
+  assert.equal(rows[1][8],1);
+  assert.equal(rows[2][7],63);
+  assert.deepEqual(rows[2].slice(8),batch.rows[0].sets);
+  assert.deepEqual(rows[3].slice(7,11),[2,0,2,'']);
+});
+
+test('outdated script keeps long workouts queued',async()=>{
+  const p=phone(data=>{assert.equal(data,undefined);return {ok:true,ts:0,config:''}});
+  p.S.queue=[{id:'x',sets:Array(10).fill(4)}];
+  await p.sync();
+  assert.equal(p.S.queue.length,1);
+  assert.match(p.U.sync,/Update/);
+});
+
+test('lost acknowledgements and edits during requests survive retry',async()=>{
+  const {send,tabs}=backend();
+  let fail=true;
+  const p=phone(data=>{
+    const reply=send(data);
+    if(data?.action==='logV2'&&fail){fail=false;throw Error('offline')}
+    if(data?.action==='logV2')p.S.queue.push({id:'later',sets:[5]});
+    if(data?.action==='configV2'){p.S.people[0].name='Later';p.save(1)}
+    return reply;
+  });
+  p.S.people=[{id:'p',name:'Before'}];
+  p.S.queue=[{id:'a',sets:[1]}];
+  await p.sync();assert.equal(p.S.queue.length,1);
+  await p.sync();
+  assert.equal(tabs.Log.rows.length,2);
+  assert.equal(p.S.queue[0].id,'later');
+  assert.equal(p.S.cfgDirty,true);
+  assert.equal(JSON.parse(send().config).people[0].name,'Before');
+  await p.sync();
+  assert.equal(JSON.parse(send().config).people[0].name,'Later');
+});
+
+test('offline first-contact edits survive a populated sheet and a later retry',async()=>{
+  const {send}=backend();
+  const a=phone(send),b=phone(send);
+  a.S.people=[{id:'a',name:'A'}];await a.sync();
+  b.S.people=[{id:'b',name:'B'}];b.save(1);
+  await b.sync();await b.sync();
+  assert.equal(b.S.people[0].name,'B');
+  assert.equal(b.U.conflict,a.S.cfgTs);
+  assert.equal(JSON.parse(send().config).people[0].name,'A');
+});
+
+test('a lost setup response is acknowledged on retry without another write',async()=>{
+  const {send}=backend();
+  let writes=0;
+  const p=phone(data=>{
+    const result=send(data);
+    if(data?.action==='configV2'){writes++;throw Error('offline')}
+    return result;
+  });
+  p.S.people=[{id:'p',name:'Test'}];
+  await p.sync();
+  assert.equal(p.S.cfgDirty,true);
+  await p.sync();
+  assert.equal(writes,1);
+  assert.equal(p.S.cfgDirty,false);
+  assert.equal(p.S.cfgTs,send().ts);
+});

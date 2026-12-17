@@ -283,8 +283,16 @@ V.workouts=()=>`<h1>Workouts</h1>
     <div class="chips" style="margin-top:10px"><button class="chip ${e.pl?'on':''}" data-act="togPl" data-id="${e.id}">Plate math ${e.pl?'on':'off'}</button></div></div>`).join('')}
   <button class="btn ghost" data-act="addE">Add exercise</button>
   <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works).</p>`;
+function conflictCard(){
+  if(U.conflict==null)return '';
+  return `<div class="card"><b>Phone and sheet setups differ</b>
+    <p>Both copies are saved separately. Choose which setup to keep for everyone. Workout logs are separate.</p>
+    ${S.session?'Finish your workout before choosing.':`<button class="btn ghost" data-act="resolve" data-source="sheet">Use sheet setup</button>
+    ${S.people.length?'<button class="btn" data-act="resolve" data-source="phone">Use this phone’s setup</button>':''}`}
+  </div>`;
+}
 V.history=()=>`<h1>Log</h1>
-  <div class="card"><div class="row"><div class="grow sm">${S.settings.syncUrl?(S.queue.length?`<b>${S.queue.length}</b> entr${S.queue.length>1?'ies':'y'} waiting to reach the Google Sheet`:'Everything is in the Google Sheet')+(U.sync?`<br><span class="mut">${esc(U.sync)}</span>`:''):'Not connected to a Google Sheet. Add the link in Settings.'}</div>
+  <div class="card"><div class="row"><div class="grow sm">${S.settings.syncUrl?(S.queue.length?`<b>${S.queue.length}</b> entr${S.queue.length>1?'ies':'y'} waiting to reach the Google Sheet`:'No workout rows waiting')+(U.sync?`<br><span class="mut">${esc(U.sync)}</span>`:''):'Not connected to a Google Sheet. Add the link in Settings.'}</div>
     ${S.settings.syncUrl?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div></div>
   ${S.history.length?`<div class="grid" style="margin-bottom:10px"><button class="btn ghost" data-act="csv">Export spreadsheet</button><button class="btn ghost" data-act="share" data-id="${S.history[0].id}">Share latest</button></div>`:'<div class="card empty">Finished workouts show up here.</div>'}
   ${S.history.map(h=>{const by={};h.rows.forEach(r=>(by[r.exercise]=by[r.exercise]||[]).push(r));
@@ -305,7 +313,7 @@ const ICON={today:'<path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/>',people:'<ci
 const LABEL={today:'Today',people:'Crew',workouts:'Workouts',history:'Log',settings:'Settings'};
 function render(){
   if(!V[S.tab])S.tab='today';
-  $('#app').innerHTML=V[S.tab]();
+  $('#app').innerHTML=conflictCard()+V[S.tab]();
   $('#nav').innerHTML=Object.keys(LABEL).map(t=>`<button class="${S.tab===t?'on':''}" data-act="tab" data-t="${t}"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${LABEL[t]}</button>`).join('');
   const sh=U.sheet;
   if(sh){const p=P(sh.pid),e=E(sh.exId),st=unit()==='kg'?[5,2.5]:[10,5];
@@ -369,6 +377,12 @@ const A={
   unit(d){if(d.u===unit())return;if(!confirm('Switch to '+d.u+'? The plate list and bar weights reset to standard '+d.u+' sizes. Saved lifting weights keep their numbers.'))return;
     S.settings.unit=d.u;S.settings.plates=PLATES[d.u].map(p=>p.slice());S.exercises.forEach(e=>{if(e.pl&&e.bar>0)e.bar=BAR[d.u]});save(1);render()},
   sync(){sync(true)},
+  resolve(d){
+    if(busy||S.session||U.conflict==null)return;
+    const phone=d.source==='phone';
+    if(confirm(phone?'Replace the shared setup with this phone’s setup?':'Discard local setup edits and use the shared setup?'))
+      sync(true,{phone,ts:U.conflict});
+  },
   share(d){const h=S.history.find(x=>x.id===d.id);if(!h)return;const by={};h.rows.forEach(r=>(by[r.exercise]=by[r.exercise]||[]).push(r));
     let t=h.name+' — '+h.date+'\n';for(const k in by){t+='\n'+k+'\n';by[k].forEach(r=>t+='  '+r.person+'  '+fmt(r.weight)+' '+r.unit+':  '+r.sets.join(', ')+'\n')}
     if(navigator.share)navigator.share({title:'Workout '+h.date,text:t}).catch(()=>{});
@@ -380,7 +394,7 @@ const A={
     if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]}).catch(()=>{});
     else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}},
   delH(d){if(!confirm('Delete this workout from this phone? Rows already in the Google Sheet stay there.'))return;S.history=S.history.filter(h=>h.id!==d.id);save();render()},
-  reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();useDefaultSheet();save();render();sync()}
+  reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();U.conflict=null;useDefaultSheet();save();render();sync()}
 };
 function setW(pid,exId,w){(S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1)}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t&&A[t.dataset.act])A[t.dataset.act](t.dataset,t)});
@@ -388,7 +402,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.datase
   let v=t.value.trim();
   if('num' in t.dataset){v=Math.max(0,parseFloat(v)||0);if('int' in t.dataset)v=Math.round(v)}
   const k=t.dataset.bind.split('.');let o=S;for(let i=0;i<k.length-1;i++)o=o[k[i]]||(o[k[i]]={});o[k[k.length-1]]=v;
-  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;save();sync(true)}else save(1)});
+  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;U.conflict=null;U.sync='';save();sync(true)}else save(1)});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')A.addP()});
 
 /* ---------- Google Sheet sync ---------- */
@@ -402,21 +416,60 @@ async function call(body){
 }
 let busy=false,timer=null;
 function later(){clearTimeout(timer);timer=setTimeout(sync,4000)}
-async function sync(show){
-  if(!S.settings.syncUrl||busy)return;busy=true;
+async function sync(show,choice){
+  const state=S,url=S.settings.syncUrl;
+  if(!url||busy)return;
+  busy=true;
+  const current=()=>state===S&&url===S.settings.syncUrl;
+  const before=JSON.stringify(cfg());
+  const conflict=ts=>{U.conflict=ts;U.sync='Setup conflict. Choose which copy to keep.'};
   if(show){U.sync='Syncing…';soft()}
   try{
-    if(S.queue.length){const batch=S.queue.slice();await call({action:'log',rows:batch});const sent=new Set(batch.map(r=>r.id));S.queue=S.queue.filter(r=>!sent.has(r.id))}
-    if(S.needInit){ // first contact: take the sheet's crew if it has one; otherwise upload ours once we have one
-      const r=await call(),rc=r.config?JSON.parse(r.config):null;
-      if(rc&&rc.people&&rc.people.length){applyCfg(rc);S.cfgTs=r.ts;S.needInit=false;S.cfgDirty=false}
-      else if(S.people.length){const ts=Date.now();await call({action:'config',ts,config:cfg()});S.cfgTs=ts;S.needInit=false;S.cfgDirty=false}
+    const r=await call();
+    if(!current())return;
+    if(r.version!==2){U.sync='Update the Google Apps Script deployment to resume sync. Changes are saved on this phone.';return}
+    if(S.queue.length){
+      const batch=S.queue.slice();
+      await call({action:'logV2',rows:batch});
+      if(!current())return;
+      const sent=new Set(batch.map(row=>row.id));
+      S.queue=S.queue.filter(row=>!sent.has(row.id));
+      save();
     }
-    else if(S.cfgDirty){const ts=Date.now();S.cfgDirty=false;await call({action:'config',ts,config:cfg()}).catch(e=>{S.cfgDirty=true;throw e});S.cfgTs=ts}
-    else{const r=await call();if(r.config&&r.ts>S.cfgTs&&!S.cfgDirty){applyCfg(JSON.parse(r.config));S.cfgTs=r.ts}}
+    const remote=r.config?JSON.parse(r.config):null;
+    const populated=remote?.people?.length;
+    const local=cfg(),snapshot=JSON.stringify(local);
+    if(choice&&(r.ts!==choice.ts||snapshot!==before||S.session))return conflict(r.ts);
+    const download=choice ? !choice.phone : S.needInit || (!S.cfgDirty&&r.ts>S.cfgTs);
+    if(populated&&snapshot===JSON.stringify(remote)){
+      // A previous write may have succeeded even if its response was lost.
+      S.cfgTs=r.ts;S.cfgDirty=false;S.needInit=false;
+    }else if(download&&populated){
+      if(snapshot!==before||(!choice&&S.cfgDirty)){S.needInit=false;S.cfgDirty=true;return conflict(r.ts)}
+      if(S.session){U.sync='Setup download paused until the workout ends.';return}
+      if(document.activeElement?.tagName==='INPUT'){U.sync='Setup download paused while editing.';later();return}
+      applyCfg(remote);S.cfgTs=r.ts;S.needInit=false;S.cfgDirty=false;
+    }else if(S.cfgDirty||S.needInit){
+      if(!S.people.length){
+        if(populated)return conflict(r.ts);
+        U.sync='Add a crew member to sync setup.';return;
+      }
+      if(!choice&&!S.needInit&&r.ts!==S.cfgTs)return conflict(r.ts);
+      // Preserve edits if the first upload succeeds but the response is lost.
+      if(S.needInit){S.cfgTs=r.ts;S.needInit=false;S.cfgDirty=true;save()}
+      const result=await call({action:'configV2',baseTs:r.ts,config:local});
+      if(!current())return;
+      if(result.conflict){S.needInit=false;S.cfgDirty=true;return conflict(result.ts)}
+      S.cfgTs=result.ts;S.needInit=false;S.cfgDirty=JSON.stringify(cfg())!==snapshot;
+      if(S.cfgDirty)later();
+    }
+    U.conflict=null;
     U.sync='Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-  }catch(e){U.sync='Could not reach the sheet. Will retry when there is signal.'}
-  busy=false;localStorage.setItem(KEY,JSON.stringify(S));soft();
+  }catch(e){if(current())U.sync='Could not sync. Will retry when there is signal.'}
+  finally{
+    busy=false;
+    if(current()){save();soft()}else later();
+  }
 }
 // re-render only when it won't interrupt typing
 function soft(){const a=document.activeElement;if(!a||a.tagName!=='INPUT')render()}

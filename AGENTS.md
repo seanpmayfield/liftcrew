@@ -18,14 +18,14 @@ Keep collaboration instructions here, implementation details in `CLAUDE.md` and 
 - Follow the existing `V` views, `data-act` actions in `A` and `data-bind` fields. Escape user text with `esc()` in HTML. Preserve input focus during edits and background sync.
 - Keep quarter-unit arithmetic and paired inventory. Build stacks lightest first, display heaviest first and include the return to the first lifter. The exercise's `pl` switch controls plate math. A zero-weight bar can still take plates.
 - Check both `cfg()` and `applyCfg()` for shared fields. Keep sessions, history, the queue and sync URL local. Send JSON as a plain string without an explicit JSON content type. Keep row IDs stable on retry and remove only acknowledged rows.
-- Check `google-sheet-script.gs` alongside client changes. The script currently keeps eight sets per row. Publishing a changed script requires the sheet owner to update the existing deployment separately.
+- Check `google-sheet-script.gs` alongside client changes. Log columns expand beyond eight sets as needed. Publishing a changed script requires the sheet owner to update the existing deployment separately.
 - Keep asset paths relative for the `/liftcrew/` site. Update `FILES` and bump `CACHE` in `sw.js` when changing the cached asset list. Also bump the cache when old entries must be discarded.
 
 ## Test locally
 
 Run `python -m http.server 8765 --bind 127.0.0.1` from the repository root. Open http://127.0.0.1:8765/ in a clean browser profile at 375 x 812. Only `localhost` and `127.0.0.1` skip automatic sheet setup. Verify the sync URL is empty before testing. Use fictional data and mocked responses. Never contact the crew's sheet or include real workout data in commits or review notes.
 
-There is no automated suite. Choose checks that cover the change.
+Run `node --test tests/sync.test.cjs` for mocked sync tests. Choose checks that cover the change.
 
 | Area | Check and expected result |
 | --- | --- |
