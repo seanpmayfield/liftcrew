@@ -60,7 +60,7 @@ All in `plan(list, bar)`. Weights are handled as integers in quarter units (`Q =
 
 Each exercise has a `pl` flag (the "Plate math" switch). When it is off (cables, dumbbells, pin-loaded machines) weight and reps are tracked and plate math is skipped. When it is on, `bar` is the empty weight, which can be 0 for a plate-loaded machine.
 
-Rep targets are a range: `reps` is the low end and optional `top` the high end ("3 x 6-10"). One tap logs the top of the range.
+Rep targets are a range: `reps` is the low end and optional `top` the high end ("3 x 6-10"). One tap logs the rounded midpoint.
 
 ## One-rep-max suggestions
 
@@ -86,7 +86,9 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 
 ## Exercise animations
 
-Built in and offline: no images or network. `ANIM` maps a move key to two stick-figure poses in a 120-wide box with the floor at y=104; pose `b` lists only the joints that move. `animSVG(key)` draws the figure and animates each joint between the poses with SMIL; `animSVG(key, 'a' | 'b')` draws one pose without motion, which is the way to check a drawing. `eq` is what the hands hold (`bar`, `db`, `cable` with one anchor per hand, or `platform` at the foot), and `props` are static lines such as a bench.
+The offline SVG renderer lives in `index.html`. `ANIM` defines pose data, props and equipment. `pose(key,t)` returns a frame from 0 to 1 using joint angles and fixed contacts. `animSVG(key)` samples a half-rep, then reverses it with SVG animation. Pass `'a'` or `'b'` for a static endpoint. The floor sits at y=104.
+
+Keep playback controls in local UI state. Respect reduced motion on first open and keep Plan previews static until tapped. Check both endpoints and the midpoint at phone size. Test that fixed contacts stay planted, weights follow hands, and logging a set preserves paused playback.
 
 `animKey(ex)` returns the exercise's `anim` if it names a move, `''` for `'none'`, and otherwise the first `GUESS` pattern that matches the name. Order in `GUESS` matters (for example "incline" before "bench", "hamstring" before "curl"). To add a move, add an `ANIM` entry and a `GUESS` pattern, and extend the name table in the animation test.
 

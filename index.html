@@ -70,16 +70,16 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stro
 .x{color:var(--mut);font-size:22px;width:36px;height:36px;flex:none}
 .empty{text-align:center;padding:30px 16px;color:var(--mut)}
 select{font:inherit;font-size:16px;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;width:100%;min-width:0;outline:none;-webkit-appearance:none;appearance:none}
-svg.anim{display:block;height:170px;width:auto;max-width:100%;margin:0 auto}
-svg.anim line{stroke-linecap:round;fill:none}
-svg.anim .bd{stroke:var(--tx);stroke-width:4.5}
-svg.anim .far{opacity:.45}
-svg.anim .hd{fill:var(--card);stroke:var(--tx);stroke-width:4}
-svg.anim .fl{stroke:var(--line);stroke-width:2}
-svg.anim .pr{stroke:#5b6472;stroke-width:4}
-svg.anim .eq{stroke:var(--acc);stroke-width:3.5;fill:var(--card)}
-svg.anim .eqd,svg.anim .eqf{fill:var(--acc)}
-svg.anim .cb{stroke:var(--acc);stroke-width:1.5;opacity:.8}
+svg.anim{display:block;height:186px;width:auto;max-width:100%;margin:auto;stroke-linejoin:round;stroke-linecap:round}
+.moveToggle{width:100%;min-height:44px;text-align:left}
+.moveToggle span{color:var(--acc)}
+.demoStage{background:radial-gradient(ellipse at 50% 65%,#242d38,#101419 83%);border-radius:13px;padding:5px 0}
+.demoControls{display:flex;justify-content:center;gap:8px;margin:6px 0 0}
+.demoControls button{display:flex;justify-content:center;align-items:center;gap:7px;min-height:44px;border-radius:12px;font-size:14px;font-weight:650;background:var(--card2);flex:1}
+.demoControls button[aria-pressed=true]{color:var(--acc)}
+.demoControls svg{fill:var(--acc)}
+.previewMove{width:100%;border-radius:12px;background:var(--bg);color:var(--acc);font-size:12px;font-weight:700;padding:0 0 5px}
+.previewMove svg.anim{height:66px}
 </style>
 </head>
 <body>
@@ -286,28 +286,33 @@ function barSVG(stack,hl){
 
 
 /* ---------- exercise animations ---------- */
-// Each move is two poses of a stick figure, drawn in a 120-wide box with the floor at y=104, and animated between them.
+// Pose data and equipment for the offline renderer. pose() solves constrained joints.
 // Joints: head, neck, hip, elbow, hand, knee, foot, plus elbow2/hand2/knee2/foot2 for the far side (or the other side in a front view).
 // Pose b lists only the joints that move. eq is what the hands hold: bar, db (dumbbell) or cable (with one anchor per hand).
 const STAND={head:[58,16],neck:[58,26],hip:[58,60],knee:[59,82],foot:[58,104]};
 const FRONT={head:[60,16],neck:[60,26],hip:[60,62],knee:[52,84],foot:[50,104],knee2:[68,84],foot2:[70,104]};
 const ANIM={
+  pushup:{label:'Push-up',a:{foot:[104,100],hand:[30,100]},b:{}},
+  pullup:{label:'Pull-up',props:[[38,10,82,10]],a:{hand:[60,10]},b:{}},
+  lunge:{label:'Lunge',a:{foot:[80,101],foot2:[31,101]},b:{}},
+  barrow:{label:'Barbell row',eq:'bar',
+    a:{head:[85,32],neck:[77,40],hip:[48,61],knee:[61,80],foot:[56,101],elbow:[77,59],hand:[77,78]},b:{elbow:[58,37],hand:[66,54]}},
   bench:{label:'Bench press',eq:'bar',props:[[22,66,84,66],[30,66,30,104],[76,66,76,104]],
-    a:{head:[27,57],neck:[37,60],hip:[72,60],knee:[90,62],foot:[92,104],elbow:[52,76],hand:[52,51]},b:{elbow:[49,42],hand:[48,24]}},
-  incline:{label:'Incline press',eq:'bar',props:[[24,56,52,90],[52,90,66,90],[30,90,30,104],[62,90,62,104]],
+    a:{head:[27,57],neck:[37,60],hip:[72,60],knee:[96,74],foot:[94,101],elbow:[52,76],hand:[52,51]},b:{elbow:[49,42],hand:[39,22]}},
+  incline:{label:'Incline press',eq:'bar',props:[[24,56,52,90],[30,90,66,90],[30,90,30,104],[62,90,62,104]],
     a:{head:[24,46],neck:[31,54],hip:[56,84],knee:[77,82],foot:[79,104],elbow:[40,74],hand:[41,52]},b:{elbow:[37,38],hand:[36,18]}},
   ohp:{label:'Shoulder press',eq:'bar',props:[[46,86,66,86],[47,86,47,40],[50,86,50,104],[64,86,64,104]],
     a:{head:[56,28],neck:[56,38],hip:[56,82],knee:[78,82],foot:[78,104],elbow:[67,54],hand:[65,36]},b:{elbow:[62,22],hand:[60,4]}},
   squat:{label:'Squat',eq:'bar',
     a:{...STAND,elbow:[66,38],hand:[61,28]},b:{head:[52,40],neck:[54,50],hip:[44,78],knee:[70,82],elbow:[62,62],hand:[57,52]}},
-  legpress:{label:'Leg press',eq:'platform',props:[[18,94,34,60],[18,94,50,94]],
+  legpress:{label:'Leg press',eq:'platform',props:[[22,61,39,94],[18,94,50,94],[28,94,28,104],[45,94,45,104]],
     a:{head:[25,50],neck:[29,60],hip:[44,88],knee:[62,58],foot:[78,70],elbow:[42,76],hand:[52,88]},b:{knee:[70,70],foot:[95,56]}},
   hinge:{label:'Deadlift or hip hinge',eq:'bar',
     a:{...STAND,elbow:[59,44],hand:[60,62]},b:{head:[87,45],neck:[78,50],hip:[50,62],elbow:[78,68],hand:[76,86]}},
   backext:{label:'Back extension',props:[[36,104,56,66],[56,66,64,66]],
     a:{head:[80,24],neck:[74,32],hip:[58,62],knee:[48,84],foot:[38,104],elbow:[82,42],hand:[74,46]},b:{head:[92,74],neck:[84,68],elbow:[90,80],hand:[82,82]}},
-  curl:{label:'Curl',eq:'db',a:{...STAND,elbow:[60,54],hand:[63,78]},b:{hand:[70,34]}},
-  front:{label:'Front raise',eq:'db',a:{...STAND,elbow:[59,50],hand:[60,74]},b:{elbow:[76,30],hand:[94,28]}},
+  curl:{label:'Curl',eq:'db',a:{...STAND,elbow:[60,46],hand:[64,66]},b:{hand:[71,29]}},
+  front:{label:'Front raise',eq:'db',a:{...STAND,elbow:[59,45],hand:[62,64]},b:{elbow:[76,30],hand:[94,28]}},
   lateral:{label:'Lateral raise',eq:'db',front:1,
     a:{...FRONT,elbow:[50,46],hand:[48,66],elbow2:[70,46],hand2:[72,66]},b:{elbow:[41,30],hand:[22,30],elbow2:[79,30],hand2:[98,30]}},
   fly:{label:'Cable fly',eq:'cable',front:1,cable:[[4,6],[116,6]],
@@ -331,35 +336,146 @@ const ANIM={
     a:{head:[50,34],neck:[50,44],hip:[50,80],knee:[74,80],foot:[98,80],elbow:[52,62],hand:[60,76]},b:{foot:[70,103]}}
 };
 // Pick a move from the exercise name. The trainer can override it per exercise.
-const GUESS=[[/incline.*(bench|press)/,'incline'],[/bench|chest press|push.?up/,'bench'],[/shoulder press|overhead press|military|\bohp\b/,'ohp'],
-  [/lateral raise/,'lateral'],[/front raise/,'front'],[/fly/,'fly'],[/straight.?arm/,'sapd'],[/pull.?down|pull.?up|chin.?up/,'pulldown'],
+const GUESS=[[/push.?up/,'pushup'],[/pull.?up|chin.?up/,'pullup'],[/lunge/,'lunge'],[/barbell.*row|bent.?over.*row/,'barrow'],
+  [/incline.*(bench|press)/,'incline'],[/bench|chest press/,'bench'],[/shoulder press|overhead press|military|\bohp\b/,'ohp'],
+  [/lateral raise/,'lateral'],[/front raise/,'front'],[/fly/,'fly'],[/straight.?arm/,'sapd'],[/pull.?down/,'pulldown'],
   [/tricep|skull/,'triext'],[/hamstring|leg curl/,'legcurl'],[/curl/,'curl'],[/back ext|hyperext/,'backext'],[/leg ext/,'legext'],[/leg press/,'legpress'],
-  [/squat|lunge/,'squat'],[/deadlift|rdl|good morning|hip hinge/,'hinge'],[/calf/,'calf'],[/reverse crunch|leg raise|knee raise/,'revcrunch'],
+  [/squat/,'squat'],[/deadlift|rdl|good morning|hip hinge/,'hinge'],[/calf/,'calf'],[/reverse crunch|leg raise|knee raise/,'revcrunch'],
   [/crunch|sit.?up/,'crunch'],[/chest.supported|db row|dumbbell row/,'prow'],[/row/,'cablerow']];
 function animKey(ex){
   if(ex.anim==='none')return '';
-  if(ex.anim&&ANIM[ex.anim])return ex.anim;
+  if(ex.anim&&Object.hasOwn(ANIM,ex.anim))return ex.anim;
   const n=String(ex.name||'').toLowerCase(),g=GUESS.find(x=>x[0].test(n));
   return g?g[1]:'';
 }
-// still: 'a' or 'b' draws one pose without motion (used for checking the drawings).
+// Planar joint motion. The floor is at 104, with room for a shoe below the ankle.
+const mix=(a,b,t)=>a+(b-a)*t;
+const between=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t));
+const polar=(p,r,a)=>[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a)];
+function bend(a,b,len,side){
+  const mid=between(a,b,.5),dx=b[0]-a[0],dy=b[1]-a[1];
+  return polar(mid,Math.sqrt(Math.max(0,len*len-(dx*dx+dy*dy)/4)),Math.atan2(dy,dx)+side*Math.PI/2);
+}
+function pose(key,t){
+  const d=ANIM[key],a=d.a,b={...a,...d.b},p={};
+  for(const k in a)p[k]=between(a[k],b[k],t);
+  // Interpolate segment angles instead of sliding the wrist through the elbow.
+  function arc(root,end){
+    const angle=q=>Math.atan2(q[end][1]-q[root][1],q[end][0]-q[root][0]);
+    const length=q=>Math.hypot(q[end][0]-q[root][0],q[end][1]-q[root][1]);
+    const delta=angle(b)-angle(a);
+    p[end]=polar(p[root],mix(length(a),length(b),t),angle(a)+Math.atan2(Math.sin(delta),Math.cos(delta))*t);
+  }
+  if(key==='pushup'){
+    const theta=Math.PI+mix(.46,.11,t);
+    p.knee=polar(p.foot,23,theta);p.hip=polar(p.foot,46,theta);
+    p.neck=polar(p.foot,81,theta);p.head=polar(p.neck,12,theta);
+    p.elbow=bend(p.neck,p.hand,18,-1);
+  }else if(key==='pullup'){
+    p.neck=[54,48-36*t];p.head=[53,p.neck[1]-11];p.elbow=bend(p.neck,p.hand,19.5,1);
+    p.hip=[55,p.neck[1]+32];p.knee=[62,p.hip[1]+20];p.foot=[42,p.knee[1]+1];
+  }else if(key==='lunge'){
+    p.hip=[55,63+16*t];p.neck=[58,29+16*t];p.head=[59,18+16*t];
+    p.knee=bend(p.hip,p.foot,23,-1);p.knee2=bend(p.hip,p.foot2,23,-1);
+    p.elbow=[61,p.neck[1]+18];p.hand=[64,p.neck[1]+36];
+  }else if(key==='squat'||key==='hinge'){
+    const squat=key==='squat';
+    p.foot=[55,101];p.hip=between([55,57],squat?[36,80]:[36,66],t);
+    p.knee=bend(p.hip,p.foot,22.25,-1);
+    const angle=-Math.PI/2+t*(squat ? .67 : 1.04);
+    p.neck=polar(p.hip,34,angle);p.head=polar(p.neck,12,angle+.12);
+    if(squat){
+      p.hand=[p.neck[0]-2,p.neck[1]+3];p.elbow=[p.neck[0]-8,p.neck[1]+15];
+    }else{
+      p.hand=[64+5*t,p.neck[1]+Math.sqrt(38**2-(64+5*t-p.neck[0])**2)];
+      p.elbow=between(p.neck,p.hand,.5);
+    }
+  }else if(key==='calf'){
+    for(const k of ['neck','head','hip','elbow','hand'])p[k]=between(a[k],b[k],t*.65);
+    p.foot=[58+2*t,101-6.5*t];p.knee=between(p.hip,p.foot,.5);
+  }else if(key==='legpress'){
+    p.knee=bend(p.hip,p.foot,30.5,-1);
+  }else if(key==='bench'||key==='incline'||key==='ohp'){
+    const len=key==='incline'?19:19.5;
+    p.elbow=bend(p.neck,p.hand,len,1);
+  }else if(key==='pulldown'){
+    p.hand=[66,7+35*t];p.elbow=bend(p.neck,p.hand,19.5,1);
+  }else if(key==='barrow'||key==='prow'||key==='cablerow'){
+    p.elbow=bend(p.neck,p.hand,20,1);
+  }else{
+    for(const side of ['','2']){
+      if(p['elbow'+side]){arc('neck','elbow'+side);arc('elbow'+side,'hand'+side)}
+      if(p['knee'+side]){arc('hip','knee'+side);arc('knee'+side,'foot'+side)}
+    }
+  }
+  for(const k of ['foot','foot2'])if(p[k]&&p[k][1]>101)p[k][1]=101;
+  return p;
+}
+// Sample one smooth half-rep and play it back in reverse. Static previews need one frame.
 function animSVG(key,still){
-  const d=ANIM[key];if(!d)return '';
-  const A=d.a,B={...d.a,...d.b},P=still==='b'?B:A,T=still?P:B;
-  const mv=(attr,v1,v2)=>still||v1===v2?'':`<animate attributeName="${attr}" values="${v1};${v2};${v1}" dur="2.6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines=".4 0 .6 1;.4 0 .6 1"/>`;
-  const line=(p,q,cls)=>P[p]&&P[q]?`<line class="${cls}" x1="${P[p][0]}" y1="${P[p][1]}" x2="${P[q][0]}" y2="${P[q][1]}">${mv('x1',P[p][0],T[p][0])}${mv('y1',P[p][1],T[p][1])}${mv('x2',P[q][0],T[q][0])}${mv('y2',P[q][1],T[q][1])}</line>`:'';
-  const far=d.front?'bd':'bd far';
-  let h=`<line class="fl" x1="2" y1="105" x2="118" y2="105"/>`+(d.props||[]).map(r=>`<line class="pr" x1="${r[0]}" y1="${r[1]}" x2="${r[2]}" y2="${r[3]}"/>`).join('');
-  h+=line('hip','knee2',far)+line('knee2','foot2',far)+line('neck','elbow2',far)+line('elbow2','hand2',far);
-  h+=line('neck','hip','bd')+line('hip','knee','bd')+line('knee','foot','bd')+line('neck','elbow','bd')+line('elbow','hand','bd');
-  h+=`<circle class="hd" cx="${P.head[0]}" cy="${P.head[1]}" r="8">${mv('cx',P.head[0],T.head[0])}${mv('cy',P.head[1],T.head[1])}</circle>`;
-  ['hand','hand2'].forEach((k,i)=>{if(!P[k])return;const x=P[k][0],y=P[k][1],x2=T[k][0],y2=T[k][1];
-    if(d.eq==='bar')h+=`<circle class="eq" cx="${x}" cy="${y}" r="7">${mv('cx',x,x2)}${mv('cy',y,y2)}</circle><circle class="eqd" cx="${x}" cy="${y}" r="2">${mv('cx',x,x2)}${mv('cy',y,y2)}</circle>`;
-    if(d.eq==='db')h+=`<rect class="eqf" x="${x-6}" y="${y-3.5}" width="12" height="7" rx="2">${mv('x',x-6,x2-6)}${mv('y',y-3.5,y2-3.5)}</rect>`;
-    if(d.eq==='cable'){const c=d.cable[i]||d.cable[0];h+=`<line class="cb" x1="${c[0]}" y1="${c[1]}" x2="${x}" y2="${y}">${mv('x2',x,x2)}${mv('y2',y,y2)}</line><circle class="eqd" cx="${x}" cy="${y}" r="3">${mv('cx',x,x2)}${mv('cy',y,y2)}</circle>`}});
-  if(d.eq==='platform'){const x=P.foot[0]+5,y=P.foot[1],x2=T.foot[0]+5,y2=T.foot[1];
-    h+=`<line class="eq" x1="${x}" y1="${y-13}" x2="${x}" y2="${y+11}">${mv('x1',x,x2)}${mv('x2',x,x2)}${mv('y1',y-13,y2-13)}${mv('y2',y+11,y2+11)}</line>`}
-  return `<svg class="anim" viewBox="0 -16 120 124" role="img" aria-label="${esc(d.label)} animation">${h}</svg>`;
+  if(!Object.hasOwn(ANIM,key))return '';
+  const d=ANIM[key],round=v=>Math.round(v*10)/10;
+  const frames=still?[pose(key,still==='b'?1:0)]:Array.from({length:19},(_,i)=>pose(key,(1-Math.cos(i*Math.PI/18))/2));
+  const attr=(name,values)=>{
+    const track=[values[0],...values,...values.slice(0,-1).reverse(),values[0]];
+    return values.every(v=>v===values[0])?'':'<animate attributeName="'+name+'" values="'+track.join(';')+'" dur="'+(U.slow?6.4:3.2)+'s" repeatCount="indefinite"/>';
+  };
+  const path=(points,color,width,fill='none')=>{
+    const data=frames.map(p=>points(p).map((q,i)=>(i?'L':'M')+q.map(round).join(' ')).join(''));
+    return '<path stroke="'+color+'" stroke-width="'+width+'" fill="'+fill+'" d="'+data[0]+'">'+attr('d',data)+'</path>';
+  };
+  const dot=(point,r,fill,stroke='none',w=0)=>{
+    const x=frames.map(p=>round(point(p)[0])),y=frames.map(p=>round(point(p)[1]));
+    return '<circle cx="'+x[0]+'" cy="'+y[0]+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+w+'">'+attr('cx',x)+attr('cy',y)+'</circle>';
+  };
+  const shift=([x,y],dx,dy)=>[x+dx,y+dy];
+  const ink='#10151d',skin='#c1cdda',lime='#c6f432',shorts='#64768e',shirt='#f6f8fc';
+  let h='<ellipse cx="60" cy="105" rx="52" ry="2" fill="#080c12"/>';
+  for(const [x,y,u,v] of d.props||[])h+=path(()=>[[x,y],[u,v]],'#526175',4);
+  if(d.cable)d.cable.forEach((anchor,i)=>{h+=path(p=>[anchor,p[i?'hand2':'hand']],lime,1.2)+dot(()=>anchor,2.5,lime)});
+  function leg(side,far){
+    const k='knee'+side,f='foot'+side;
+    const foot=p=>p[f],toe=p=>key==='calf'?[68,102]:shift(foot(p),d.front?(side?5:-5):7,1);
+    h+=path(p=>[p[k],foot(p)],far?'#778498':skin,5.5);
+    h+=path(p=>[p.hip,p[k]],far?'#47566a':shorts,8);
+    h+=path(p=>[p.hip,between(p.hip,p[k],.65)],far?'#344256':'#475b76',10);
+    h+=path(p=>[foot(p),toe(p)],far?'#8896a8':shirt,4);
+  }
+  function arm(side){
+    const e='elbow'+side,k='hand'+side;
+    h+=path(p=>[p.neck,p[e],p[k]],ink,7.4);
+    h+=path(p=>[p.neck,p[e]],skin,6)+path(p=>[p[e],p[k]],skin,4.7);
+    h+=path(p=>[p.neck,between(p.neck,p[e],.34)],'#dae3ed',8);
+    h+=dot(p=>p[k],2.9,skin);
+    if(d.eq==='bar')h+=dot(p=>p[k],7.3,ink,lime,2)+dot(p=>p[k],3.8,'#465429')+dot(p=>p[k],1.6,lime);
+    if(d.eq==='db'){
+      h+=path(p=>[shift(p[k],-5,0),shift(p[k],5,0)],lime,2);
+      for(const x of [-5,5])h+=path(p=>[shift(p[k],x,-3),shift(p[k],x,3)],lime,3.6);
+    }
+    if(d.eq==='cable')h+=dot(p=>p[k],3,lime,ink,1);
+  }
+  if(frames[0].foot2)leg('2',!d.front);
+  leg('',false);
+  h+=path(p=>[p.head,p.neck],skin,6);
+  h+=path(p=>[p.neck,p.hip],shirt,12)+path(p=>[p.neck,between(p.neck,p.hip,.38)],shirt,15);
+  h+=path(p=>[between(p.neck,p.hip,.9),p.hip],'#475b76',13);
+  h+=dot(p=>p.head,7,skin,ink,1.2);
+  h+=path(p=>[shift(p.head,-5,-2),shift(p.head,-2,-5),shift(p.head,4,-5)],'#46566b',4);
+  arm('');if(d.front)arm('2');
+  if(d.eq==='platform')h+=path(p=>[shift(p.foot,-2,-12),shift(p.foot,13,11)],lime,3.5);
+  if(key==='legext'||key==='legcurl')h+=dot(p=>between(p.knee,p.foot,.76),4,ink,lime,2);
+  return '<svg class="anim" viewBox="0 -20 120 130" role="img" aria-label="'+esc(d.label)+'">'+h+'</svg>';
+}
+
+function demoCard(ex){
+  const key=animKey(ex);
+  if(!key)return '';
+  const playing=U.playDemo??!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return `<div class="card" style="padding:0 12px 6px">
+    <button class="row moveToggle" data-act="demo" aria-expanded="${!!U.demo}"><b class="grow sm">${esc(ex.name)}</b><span class="sm b">${U.demo?'Hide move':'Show move'}</span></button>
+    ${U.demo?`<div class="demoStage" data-move="${key}">${animSVG(key,playing||U.pausedMove===key?null:'b')}</div>
+    <div class="demoControls"><button data-act="playDemo"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${playing?'M2 1h4v12H2z M8 1h4v12H8z':'M2 1L13 7L2 13z'}"/></svg>${playing?'Pause':'Play'}</button>
+    <button data-act="slowDemo" aria-pressed="${!!U.slow}">0.5× speed</button></div>`:''}</div>`;
 }
 
 /* ---------- views ---------- */
@@ -424,7 +540,7 @@ function vSession(){
   return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
   <div class="chips scroll">${chips}</div>
-  ${animKey(ex)?`<div class="card" style="padding:10px 14px"><div class="row" data-act="demo"><div class="grow sm b">${esc(ex.name)}</div><span class="sm" style="color:var(--acc)">${U.demo?'Hide move':'Show move'}</span></div>${U.demo?animSVG(animKey(ex)):''}</div>`:''}
+  ${demoCard(ex)}
   ${hero}
   <h2>${ex.nw?'Rotation':'Rotation, heaviest first'}</h2>${list}${tp}
   <p class="mut sm" style="text-align:center">Tap a circle to log a set at the planned reps. Tap it again to enter the reps you actually did; the suggested weight adjusts from that. Tap a weight to set it by hand.</p>`;
@@ -459,7 +575,7 @@ V.workouts=()=>locked()?lockView():`<h1>Plan</h1>${groupsView()}<h2>Workouts</h2
       <option value="">Match by name${!e.anim&&animKey(e)?' ('+esc(ANIM[animKey(e)].label)+')':''}</option>
       ${Object.keys(ANIM).map(k=>`<option value="${k}" ${e.anim===k?'selected':''}>${esc(ANIM[k].label)}</option>`).join('')}
       <option value="none" ${e.anim==='none'?'selected':''}>None</option></select></div>
-      <div style="width:84px;flex:none">${animKey(e)?animSVG(animKey(e)).replace('class="anim"','class="anim" style="height:64px"'):''}</div></div></div>`).join('')}
+      <div style="width:84px;flex:none">${animKey(e)?`<button class="previewMove" data-act="previewMove" data-key="${animKey(e)}" aria-label="Preview ${esc(ANIM[animKey(e)].label)}" aria-pressed="false">${animSVG(animKey(e),'b')}<span>Play</span></button>`:''}</div></div></div>`).join('')}
   <button class="btn ghost" data-act="addE">Add exercise</button>
   <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works). Turn No weight on for bodyweight exercises; the app then tracks reps only.</p>`;
 const pinBox=`<div class="row"><input id="pinIn" inputmode="numeric" placeholder="Trainer PIN" autocomplete="off" style="-webkit-text-security:disc"><button class="btn sm" data-act="unlock">Unlock</button></div>`;
@@ -527,7 +643,13 @@ const ICON={today:'<path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/>',people:'<ci
 const LABEL={today:'Today',people:'Crew',workouts:'Plan',history:'Log',settings:'Settings'};
 function render(){
   if(!V[S.tab])S.tab='today';
+  const oldStage=$('.demoStage'),time=oldStage?.querySelector?.('svg')?.getCurrentTime?.();
   $('#app').innerHTML=conflictCard()+V[S.tab]();
+  const stage=$('.demoStage'),demo=stage?.querySelector?.('svg');
+  if(demo?.querySelector('animate')){
+    if(oldStage?.dataset?.move===stage.dataset.move&&time!=null)demo.setCurrentTime(time);
+    if(U.playDemo===false)demo.pauseAnimations();
+  }
   $('#nav').innerHTML=Object.keys(LABEL).map(t=>`<button class="${S.tab===t?'on':''}" data-act="tab" data-t="${t}"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${LABEL[t]}</button>`).join('');
   const sh=U.sheet;
   if(sh){const p=P(sh.pid),e=E(sh.exId),st=unit()==='kg'?[5,2.5]:[10,5];
@@ -561,6 +683,33 @@ const A={
       if(v&&v!==wOf(pid,id)){(S.weights[pid]||(S.weights[pid]={}))[id]=v;changed=true}}}
     U.sel=null;save(changed?1:0);render()},
   demo(){U.demo=!U.demo;render()},
+  previewMove(d,button){
+    const play=button.getAttribute('aria-pressed')!=='true';
+    for(const b of document.querySelectorAll('.previewMove[aria-pressed=true]')){
+      b.innerHTML=animSVG(b.dataset.key,'b')+'<span>Play</span>';
+      b.setAttribute('aria-pressed','false');
+    }
+    if(play){
+      button.innerHTML=animSVG(d.key)+'<span>Stop</span>';
+      button.setAttribute('aria-pressed','true');
+    }
+  },
+  playDemo(d,button){
+    const svg=$('.demoStage svg');
+    if(!svg.querySelector('animate')){U.playDemo=true;render();return}
+    U.playDemo=svg.animationsPaused();
+    U.pausedMove=U.playDemo?null:$('.demoStage').dataset.move;
+    if(U.playDemo)svg.unpauseAnimations();else svg.pauseAnimations();
+    button.lastChild.nodeValue=U.playDemo?'Pause':'Play';
+    button.querySelector('path').setAttribute('d',U.playDemo?'M2 1h4v12H2z M8 1h4v12H8z':'M2 1L13 7L2 13z');
+  },
+  slowDemo(d,button){
+    const svg=$('.demoStage svg'),time=svg.getCurrentTime();
+    U.slow=!U.slow;
+    button.setAttribute('aria-pressed',U.slow);
+    svg.querySelectorAll('animate').forEach(a=>a.setAttribute('dur',U.slow?'6.4s':'3.2s'));
+    svg.setCurrentTime(time*(U.slow?2:.5));
+  },
   exSel(d){S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){U.sel=U.sel===d.pid?null:d.pid;render()},
   set(d){const s=S.session,ex=E(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;

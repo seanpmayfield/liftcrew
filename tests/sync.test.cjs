@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -379,7 +379,7 @@ test('a trainer PIN locks the plan and a changed PIN locks the phone again',()=>
 
 test('exercise animations match by name, can be overridden and draw every move',()=>{
   const p=phone(()=>({}));
-  const expect={'Barbell Bench Press':'bench','Incline Barbell Bench Press':'incline','Seated Barbell Shoulder Press':'ohp','Cable Fly':'fly',
+  const expect={'Barbell Row':'barrow','Push-up':'pushup','Chin-up':'pullup','Reverse Lunge':'lunge','Barbell Bench Press':'bench','Incline Barbell Bench Press':'incline','Seated Barbell Shoulder Press':'ohp','Cable Fly':'fly',
     'DB Lateral Raise':'lateral','Cable Crunch':'crunch','DB Front Raise':'front','DB Curl':'curl','Overhead Cable Triceps Extension (Tue)':'triext',
     'Standing Calf Raise':'calf','Back Extension':'backext','Reverse Crunch':'revcrunch','Neutral-Grip Lat Pulldown':'pulldown',
     'Chest-Supported DB Row':'prow','Single-Arm Cable Lat Row':'cablerow','Straight-Arm Cable Pulldown':'sapd','DB Hammer Curl':'curl',
@@ -396,4 +396,24 @@ test('exercise animations match by name, can be overridden and draw every move',
     assert.ok(!/NaN|undefined/.test(moving+still),key+' has a missing joint');
   }
   assert.equal(p.animSVG('nope'),'');
+});
+
+test('exercise poses keep planted contacts and rotating joints through each rep',()=>{
+  const {pose,animKey,demoCard,U}=phone(()=>({}));
+  assert.equal(animKey({anim:'constructor',name:'Squat'}),'squat');
+  for(let i=0;i<=40;i++){
+    const t=i/40;
+    for(const key of ['squat','hinge','lunge','pushup','pullup','bench','curl','legext']){
+      const p=pose(key,t),start=pose(key,0);
+      for(const joint of Object.values(p))assert.ok(joint.every(Number.isFinite),key);
+      if(key!=='pullup'&&key!=='legext')assert.deepEqual(p.foot,start.foot,key);
+      if(key==='pushup'||key==='pullup')assert.deepEqual(p.hand,start.hand,key);
+      if(key==='curl')assert.ok(Math.hypot(p.hand[0]-p.elbow[0],p.hand[1]-p.elbow[1])>19);
+      if(key==='squat')assert.ok(Math.abs(Math.hypot(p.hip[0]-p.knee[0],p.hip[1]-p.knee[1])-22.25)<.01);
+    }
+  }
+  U.demo=true;U.playDemo=false;
+  assert.doesNotMatch(demoCard({name:'Squat'}),/<animate/);
+  U.playDemo=true;U.slow=true;
+  assert.match(demoCard({name:'Squat'}),/dur="6.4s"/);
 });
