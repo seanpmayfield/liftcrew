@@ -80,6 +80,19 @@ Once someone has logged a set on an exercise, the app estimates their one-rep ma
 
 Turn **No weight** on (under Workouts) for bodyweight exercises. The app then tracks reps only.
 
+## Trainer mode and groups
+
+Under **Settings > Trainer**, set a PIN. After that only a phone unlocked with the PIN can change groups, workouts, exercises, plates and the crew list. Everyone can still log workouts and change their own weights. The PIN prevents accidental changes; it is not strong security.
+
+Under **Plan > Groups**, the trainer can create groups. Each group has its own people, workouts, program weeks and preset weights. The first group starts with everyone and the current plan.
+
+- **Week 1 starts on:** with a date set, each phone shows the right week by itself. The arrows then only change the week you are viewing.
+- **% 1RM per week:** loads that share of each lifter's one-rep max. Leave it empty to use the planned reps and the effort note.
+- **Preset weights:** the starting weight for anyone in the group with no weight of their own on that exercise.
+- **Only in weeks** (on a workout): limits a workout to certain weeks, for example 1-6.
+
+With more than one group, pick yours at the top of the Today screen.
+
 ## Notes
 
 - Set an exercise's Bar to 0 for machines and dumbbells. The app tracks weight and reps without plate math.

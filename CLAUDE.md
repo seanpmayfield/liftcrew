@@ -74,6 +74,16 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 - An exercise with `nw` (the "No weight" switch) tracks reps only and is skipped by all of the above.
 - `mergeWeights()` merges `orm` item by item exactly as it does `weights`. Any new per-lifter, per-exercise value should be added there, or it will count as a structural change and force the manual choice.
 
+## Groups and trainer mode
+
+- `S.groups` is an optional list of `{id, name, people, workouts, program, week, start, presets}`. `S.group` (local to the phone, not shared) is the selected group. `grp()`, `gPeople()`, `gWorkouts()`, `gProgram()` and `pweek()` return the active view and fall back to the whole crew and `S.program` when there are no groups. Use them instead of reading `S.people`, `S.workouts` or `S.program` directly on the start screen and when starting a workout.
+- The first group created copies everyone, every workout and the current program.
+- `wk()` is the week being viewed (`U.week`), else the week by date from the group's `start`, else the stored week. With a start date or a locked plan the arrows only change `U.week`.
+- A program week may carry `pct`, the share of each lifter's one-rep max to load; empty means the reps-and-effort formula.
+- `preset(exId)` is the group's starting weight for a lifter with no weight of their own; `wOf()` falls back to it and `own()` does not.
+- `S.pin` holds a hash of the trainer PIN and travels with the shared setup. `S.tr` (local) marks this phone as unlocked. `locked()` gates the Plan tab, the actions listed in `TRAINER`, and edits bound to `people.`, `workouts.`, `exercises.`, `groups.` and `settings.plates.`. Add any new plan-editing action to `TRAINER`. The PIN is a guard against accidents, not security.
+- `groups` and `pin` are left out of `cfg()` while empty, so setups saved before this feature still compare equal and weight merging keeps working.
+
 ## Program weeks
 
 `S.program.weeks` is an optional list of `{phase, note}`, one per week, and `S.settings.week` is the current week. When a program exists, the start screen shows a week selector, a workout with a `weeks` list only appears in those weeks, and the session name is prefixed with the week ("Wk 3 · Monday · Push"). The start screen preselects the workout whose name begins with today's weekday. The program, the week and the crew travel with the shared setup in the Google Sheet; they are not hard-coded in the app.
