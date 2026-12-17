@@ -95,7 +95,7 @@ With more than one group, pick yours at the top of the Today screen.
 
 ## Exercise animations
 
-During a workout, tap **Show move** under the exercise chips to see a short animation of the movement. Drag the 3D athlete to rotate, select **Front** or **Side**, or drag the timeline to inspect any part of a rep. On devices without WebGL a 2D demo appears instead. Use **Pause** to inspect a position or **0.5× speed** to slow down the loop. If Reduce Motion is enabled, tap **Play** to begin. The app picks a demo from the exercise name. The trainer can choose a different one, or none, under **Plan > Exercises > Animation**. Tap **Play** next to an exercise in Plan to preview it. Demos work offline.
+During a workout, tap **Show move** under the exercise chips to see a short animation of the movement. Tap **Expand** for a larger view and **Shrink** to return. Drag the 3D athlete to rotate, select **Front** or **Side**, or drag the timeline to inspect any part of a rep. On devices without WebGL a 2D demo appears instead. Use **Pause** to inspect a position or **0.5× speed** to slow down the loop. If Reduce Motion is enabled, tap **Play** to begin. The app picks a demo from the exercise name. The trainer can choose a different one, or none, under **Plan > Exercises > Animation**. Tap **Play** next to an exercise in Plan to preview it. Demos work offline.
 
 ## Notes
 
