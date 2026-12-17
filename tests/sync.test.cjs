@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,sync,save,suggest,learn,effort})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -331,4 +331,48 @@ test('effort is read per workout day from the week note',()=>{
   assert.equal(p.effort('2-3 RIR · Tuesday 3-4 RIR','Tuesday · Accessories'),3.5);
   assert.equal(p.effort('2 RIR · Tuesday 3-4 RIR','Friday · Legs'),2);
   assert.equal(p.effort('','Anything'),2);
+});
+
+test('groups pick their own people, workouts, week by date and preset weights',()=>{
+  const p=phone(()=>({}));
+  p.S.people=[{id:'a',name:'A'},{id:'b',name:'B'}];
+  p.S.workouts=[{id:'w1',name:'One',ex:['x']},{id:'w2',name:'Two',ex:['x']}];
+  p.S.program={name:'Old',weeks:[{phase:'P',note:'2 RIR'}]};
+  assert.equal('groups' in p.cfg(),false);              // unused features leave the shared setup unchanged
+  assert.equal(p.gPeople().length,2);
+  p.A.addG();p.A.addG();
+  const [all,g]=p.S.groups;
+  assert.deepEqual([...all.people],['a','b']);            // the first group starts with everyone and the current plan
+  assert.equal(all.program.weeks.length,1);
+  g.people=['b'];g.workouts=['w2'];g.presets={x:50};
+  g.program.weeks=[1,2,3,4].map(n=>({phase:'Week '+n,note:'2 RIR'}));
+  p.S.group=g.id;
+  assert.deepEqual(p.gPeople().map(x=>x.name),['B']);
+  assert.deepEqual(p.gWorkouts().map(x=>x.name),['Two']);
+  assert.equal(p.wk(),1);
+  g.start=new Date(Date.parse(p.today())-15*864e5).toISOString().slice(0,10);
+  assert.equal(p.wk(),3);                                 // 15 days after the start is week 3
+  g.start=new Date(Date.parse(p.today())-90*864e5).toISOString().slice(0,10);
+  assert.equal(p.wk(),4);                                 // past the end stays on the last week
+  assert.equal(p.wOf('b','x'),50);                        // group preset until the lifter has a weight
+  p.S.weights.b={x:60};
+  assert.equal(p.wOf('b','x'),60);
+  assert.equal(p.cfg().groups.length,2);
+});
+
+test('a trainer PIN locks the plan and a changed PIN locks the phone again',()=>{
+  const p=phone(()=>({}));
+  p.S.people=[{id:'a',name:'A'}];
+  assert.equal(p.locked(),false);
+  p.S.pin=p.hash('1234');
+  assert.equal(p.locked(),true);
+  assert.notEqual(p.S.pin,'1234');
+  p.S.tr=true;
+  assert.equal(p.locked(),false);
+  assert.equal(p.cfg().pin,p.S.pin);
+  p.applyCfg({...JSON.parse(JSON.stringify(p.cfg())),pin:p.hash('9999')});
+  assert.equal(p.locked(),true);
+  assert.deepEqual([...p.parseWeeks('1-3, 5')],[1,2,3,5]);
+  assert.equal(p.wkStr([5,1,2,3]),'1-3, 5');
+  assert.equal(p.wkStr(undefined),'');
 });
