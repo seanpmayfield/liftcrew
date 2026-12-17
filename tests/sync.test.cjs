@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -434,5 +434,50 @@ test('all animated limbs share a closed timeline with ordered keyframes',()=>{
       assert.ok(ticks.every((t,i)=>!i||t>ticks[i-1]),key);
     }
     assert.equal(timelines.size,1,key);
+  }
+});
+
+test('3D joint lengths and bone orientations stay continuous through every exercise',()=>{
+  const {athlete3D,ANIM}=phone(()=>({}));
+  const distance=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
+  assert.deepEqual(Object.keys(athlete3D.view).sort(),Object.keys(ANIM).sort());
+  for(const key of Object.keys(ANIM)){
+    let previous;
+    for(let i=0;i<=100;i++){
+      const {arms,legs,bones}=athlete3D.rig(key,i/100);
+      for(const {shoulder,elbow,hand} of arms){
+        assert.ok(Math.abs(distance(shoulder,elbow)-2.6)<.11,key+' upper arm');
+        assert.ok(Math.abs(distance(elbow,hand)-3.25)<.11,key+' grip');
+      }
+      for(const {hip,knee,ankle} of legs){
+        assert.ok(Math.abs(distance(hip,knee)-4.28)<.14,key+' thigh');
+        assert.ok(Math.abs(distance(knee,ankle)-4.55)<.14,key+' shin');
+      }
+      for(let j=0;j<13;j++){
+        assert.ok(bones[j].every(Number.isFinite),key);
+        if(previous)assert.ok(distance(bones[j].slice(0,9),previous[j].slice(0,9))<.35,key+' rotation discontinuity');
+      }
+      previous=bones;
+    }
+  }
+});
+
+test('3D lift paths, planted contacts and starting positions',()=>{
+  const {athlete3D:{rig},animKey,motionPlayer}=phone(()=>({}));
+  assert.equal(animKey({name:'Barbell Deadlift'}),'deadlift');
+  assert.equal(animKey({name:'Romanian Deadlift'}),'hinge');
+  assert.equal(motionPlayer.position('deadlift',0),1);
+  assert.equal(rig('deadlift',1).bar[1],2.25);
+  for(let i=0;i<=30;i++){
+    const t=i/30,squat=rig('squat',t);
+    assert.ok(Math.abs(squat.bar[2]-rig('squat',0).bar[2])<.18);
+    assert.equal(rig('deadlift',t).bar[2],rig('deadlift',0).bar[2]);
+    for(const key of ['squat','bench','deadlift','lunge','barrow','pushup']){
+      const p=rig(key,t),start=rig(key,0);
+      for(const j of [0,1]){
+        assert.deepEqual(p.legs[j].ankle,start.legs[j].ankle,key);
+        if(key==='pushup')assert.deepEqual(p.arms[j].hand,start.arms[j].hand);
+      }
+    }
   }
 });
