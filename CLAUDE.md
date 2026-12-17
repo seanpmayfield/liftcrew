@@ -26,7 +26,7 @@ Serve the folder over HTTP (the service worker does not run from `file://`):
 python -m http.server 8765
 ```
 
-Open http://localhost:8765 at a phone-sized viewport (375 x 812). There are no automated tests. Check changes by seeding data and clicking through a workout.
+Open http://localhost:8765 at a phone-sized viewport (375 x 812). Run `node --test tests/sync.test.cjs` for the offline sync regression suite. Check changes by seeding data and clicking through a workout.
 
 Because the service worker serves the cached copy first, **a code change shows up on the second load, not the first**. When debugging stale behaviour, check that first.
 
@@ -78,14 +78,15 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 
 The app talks to an Apps Script web app whose URL the user pastes into Settings. There is no login on the phones.
 
-- `POST {action:'log', rows}`: appends rows to the `Log` tab. Row IDs make this idempotent, so retries on bad signal never duplicate.
-- `POST {action:'config', ts, config}`: stores the shared setup in the `Config` tab and rewrites the readable `Weights` tab.
-- `GET`: returns `{ts, config}`.
+- `POST {action:'logV2', rows}`: appends rows to the `Log` tab. Row IDs make this idempotent, so retries on bad signal never duplicate.
+- `POST {action:'configV2', baseTs, config}`: stores the shared setup in the `Config` tab and rewrites the readable `Weights` tab.
+- `GET`: returns `{ok, version: 2, ts, config}`.
 
 Rules worth keeping:
 
 - POST bodies are sent without a Content-Type header, so they go as `text/plain`. That keeps them "simple" requests with no CORS preflight, which Apps Script cannot answer. Do not add a JSON content type.
-- On first contact (`S.needInit`), a phone adopts a populated sheet or uploads its own setup if it has a crew. Later, a dirty setup can upload even with an empty crew. The phone checks timestamps when downloading. The script accepts config writes in arrival order without comparing timestamps.
+- The sheet assigns increasing revisions in `ts`. Under one script lock, check the phone's `baseTs` against the stored revision before saving. Reject empty crews and unversioned config writes. Expand Log columns for all sets in a batch.
+- First contact adopts a populated sheet unless local setup edits need resolution. Keep conflicting edits on the phone until the user explicitly picks a copy. Check the revision again on resolution. Keep syncing log rows while setup conflicts are pending. Wait until the session ends before replacing local setup.
 - Sync runs on load, on coming back online, when the app returns to the foreground, a few seconds after a setup change, and every minute while anything is pending.
 - `soft()` re-renders after a sync only when no input has focus.
 - Changing `google-sheet-script.gs` means the sheet owner must paste it again and publish a new version under Deploy > Manage deployments. The URL stays the same.
@@ -102,4 +103,4 @@ Rules worth keeping:
 
 - Google Sheet sync has not been run against a real sheet.
 - Installing and running offline on a real iPhone has not been checked.
-- Concurrent setup edits can overwrite each other. A delayed write with an older timestamp can leave phones out of sync. Log rows are stored separately.
+- Two physical phones editing the same setup concurrently have only been simulated in tests.
