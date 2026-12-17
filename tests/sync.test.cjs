@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -668,4 +668,26 @@ test('live demos follow member models without changing load calculations',()=>{
   assert.deepEqual(a.stack,b.stack);
   assert.equal(cfg().people[1].model,'female');
   assert.notEqual(animSVG('squat','b',a),animSVG('squat','b',b));
+});
+
+test('crew sync status and conflict prompts keep connection details out of normal use',()=>{
+  const {S,U,V,conflictCard}=phone(()=>({}));
+  S.people=[{id:'p',name:'Demo'}];S.queue=[{}];S.cfgDirty=true;
+  for(const view of [V.settings,V.history]){
+    const html=view();
+    assert.match(html,/1 workout entry waiting to sync/);
+    assert.match(html,/Crew changes pending/);
+    assert.doesNotMatch(html,/Google|Apps Script|spreadsheet/i);
+  }
+  assert.match(V.settings(),/<details class="card"><summary class="sm">Advanced connection settings/);
+  S.pin='locked';S.tr=false;
+  assert.doesNotMatch(V.settings(),/syncAddress|settings.syncUrl/);
+  U.conflict=123;
+  assert.match(conflictCard(),/Use the crew’s version/);
+  assert.match(conflictCard(),/this device’s version for everyone/);
+  S.session={};
+  assert.doesNotMatch(conflictCard(),/data-act="resolve"/);
+  S.settings.syncUrl='';
+  assert.match(V.history(),/Saved on this device only/);
+  assert.doesNotMatch(V.history(),/Sync now/);
 });

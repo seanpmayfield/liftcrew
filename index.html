@@ -1862,16 +1862,23 @@ function groupsView(){
 }
 function conflictCard(){
   if(U.conflict==null)return '';
-  return `<div class="card"><b>Phone and sheet setups differ</b>
-    <p>Both copies are saved separately. Choose which setup to keep for everyone. Workout logs are separate.</p>
-    ${S.session?'Finish your workout before choosing.':`<button class="btn ghost" data-act="resolve" data-source="sheet">Use sheet setup</button>
-    ${S.people.length?'<button class="btn" data-act="resolve" data-source="phone">Use this phone’s setup</button>':''}`}
+  return `<div class="card"><b>Two versions of your crew data</b>
+    <p>This device and the crew have different members, plans or weights. Choosing a version replaces the other copy. Workout logs stay separate.</p>
+    ${S.session?'Finish your workout before choosing.':`<button class="btn ghost" data-act="resolve" data-source="sheet">Use the crew’s version</button>
+    ${S.people.length?'<button class="btn ghost" style="margin-top:8px" data-act="resolve" data-source="phone">Use this device’s version for everyone</button>':''}`}
   </div>`;
 }
+function syncCard(){
+  const enabled=!!S.settings.syncUrl,n=S.queue.length;
+  const pending=[n?`${n} workout ${n===1?'entry':'entries'} waiting to sync`:'',S.cfgDirty?'Crew changes pending':''].filter(Boolean);
+  const status=!enabled?'Saved on this device only':pending.join(' · ') || (S.needInit?'Waiting for first sync':'Automatic sync on');
+  return `<div class="card"><div class="row"><div class="grow sm" role="status"><b>${status}</b>
+    ${enabled&&U.sync?`<div class="mut" style="margin-top:4px">${esc(U.sync)}</div>`:''}</div>
+    ${enabled?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div></div>`;
+}
 V.history=()=>`<h1>Log</h1>
-  <div class="card"><div class="row"><div class="grow sm">${S.settings.syncUrl?(S.queue.length?`<b>${S.queue.length}</b> entr${S.queue.length>1?'ies':'y'} waiting to reach the Google Sheet`:'No workout rows waiting')+(U.sync?`<br><span class="mut">${esc(U.sync)}</span>`:''):'Not connected to a Google Sheet. Add the link in Settings.'}</div>
-    ${S.settings.syncUrl?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div></div>
-  ${S.history.length?`<div class="grid" style="margin-bottom:10px"><button class="btn ghost" data-act="csv">Export spreadsheet</button><button class="btn ghost" data-act="share" data-id="${S.history[0].id}">Share latest</button></div>`:'<div class="card empty">Finished workouts show up here.</div>'}
+  ${syncCard()}
+  ${S.history.length?`<div class="grid" style="margin-bottom:10px"><button class="btn ghost" data-act="csv">Export CSV</button><button class="btn ghost" data-act="share" data-id="${S.history[0].id}">Share latest</button></div>`:'<div class="card empty">Finished workouts show up here.</div>'}
   ${S.history.map(h=>{const by={};h.rows.forEach(r=>(by[r.exercise]=by[r.exercise]||[]).push(r));
     return `<div class="card"><div class="row"><div class="grow"><span class="b">${esc(h.name)}</span> <span class="mut sm">${h.date}</span></div><button class="btn sm ghost" data-act="share" data-id="${h.id}">Share</button><button class="x" data-act="delH" data-id="${h.id}">×</button></div>
     ${Object.keys(by).map(k=>`<div style="margin-top:10px"><div class="tag">${esc(k)}</div>${by[k].map(r=>`<div class="row sm"><span class="grow">${esc(r.person)}</span><span class="mut">${r.weight?fmt(r.weight)+' '+r.unit:'no weight'}</span><span class="b" style="min-width:90px;text-align:right">${r.sets.join(' · ')}</span></div>`).join('')}</div>`).join('')}</div>`}).join('')}`;
@@ -1882,9 +1889,12 @@ V.settings=()=>`<h1>Settings</h1>
     <div class="row sm mut"><span class="grow">Plate weight (${unit()})</span><span class="grow">How many in total</span><span style="width:36px"></span></div>
     ${S.settings.plates.map((p,i)=>`<div class="row" style="margin-top:8px"><input inputmode="decimal" data-num data-bind="settings.plates.${i}.0" value="${fmt(p[0])}"><input inputmode="numeric" data-num data-int data-bind="settings.plates.${i}.1" value="${p[1]}"><button class="x" data-act="delPlate" data-i="${i}">×</button></div>`).join('')}
     <button class="btn sm ghost" data-act="addPlate" style="margin-top:10px">Add plate size</button></div>
-  <h2>Google Sheet</h2><div class="card"><label class="f">Web app link from the sheet's script (see README)</label>
-    <input data-bind="settings.syncUrl" data-url value="${esc(S.settings.syncUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
-    <div class="row" style="margin-top:10px"><div class="grow sm mut">${esc(U.sync||(S.settings.syncUrl?'Connected':'Not connected'))}</div>${S.settings.syncUrl?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div></div>
+  <h2>Crew sync</h2>${syncCard()}
+  ${locked()?'':`<details class="card"><summary class="sm">Advanced connection settings</summary>
+    <p class="sm mut">LiftCrew connects automatically on first use. Change this address only to switch where this device syncs.</p>
+    <label class="f" for="syncAddress">Sync address</label>
+    <input id="syncAddress" data-bind="settings.syncUrl" data-url value="${esc(S.settings.syncUrl)}" autocapitalize="off" autocorrect="off">
+  </details>`}
   <h2>Trainer</h2><div class="card">
     ${!S.pin?`<p class="mut sm" style="margin-top:0">Set a PIN so only the trainer can change groups, workouts, exercises, plates and the crew list. Everyone can still log workouts and change their own weights.</p>
       <div class="row"><input id="newPin" inputmode="numeric" placeholder="New PIN, 4 or more digits" autocomplete="off"><button class="btn sm" data-act="setPin">Set PIN</button></div>`
@@ -2083,7 +2093,7 @@ const A={
   resolve(d){
     if(busy||S.session||U.conflict==null)return;
     const phone=d.source==='phone';
-    if(confirm(phone?'Replace the shared setup with this phone’s setup?':'Discard local setup edits and use the shared setup?'))
+    if(confirm(phone?'Replace the crew’s members, plans and weights with this device’s version for everyone?':'Discard changes to members, plans and weights on this device and use the crew’s version?'))
       sync(true,{phone,ts:U.conflict});
   },
   share(d){const h=S.history.find(x=>x.id===d.id);if(!h)return;const by={};h.rows.forEach(r=>(by[r.exercise]=by[r.exercise]||[]).push(r));
@@ -2096,7 +2106,7 @@ const A={
     const f=new File([lines.join('\r\n')],'barbell-log.csv',{type:'text/csv'});
     if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]}).catch(()=>{});
     else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}},
-  delH(d){if(!confirm('Delete this workout from this phone? Rows already in the Google Sheet stay there.'))return;S.history=S.history.filter(h=>h.id!==d.id);save();render()},
+  delH(d){if(!confirm('Remove this workout from this device’s log? Shared and pending entries will be kept.'))return;S.history=S.history.filter(h=>h.id!==d.id);save();render()},
   reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();U.conflict=null;useDefaultSheet();save();render();sync()}
 };
 function setW(pid,exId,w){(S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1)}
@@ -2136,6 +2146,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
   }
   if(t.dataset.weeks){if(locked())return render();U.workout=null;const w=S.workouts.find(x=>x.id===t.dataset.weeks),a=parseWeeks(t.value);if(a.length)w.weeks=a;else delete w.weeks;t.value=wkStr(w.weeks);save(1);return}
   if(!t.dataset.bind)return;
+  if(locked()&&t.dataset.bind==='settings.syncUrl')return render();
   if(locked()&&/^(people|workouts|exercises|groups|settings\.plates)\./.test(t.dataset.bind))return render();
   if(/^(workouts|groups)\./.test(t.dataset.bind))U.workout=null;
   let v=t.value.trim();
@@ -2188,7 +2199,7 @@ async function sync(show,choice){
   busy=true;
   const current=()=>state===S&&url===S.settings.syncUrl;
   const before=JSON.stringify(cfg());
-  const conflict=ts=>{U.conflict=ts;U.sync='Setup conflict. Choose which copy to keep.'};
+  const conflict=ts=>{U.conflict=ts;U.sync='Sync paused. Review the two versions above.'};
   if(show){U.sync='Syncing…';soft()}
   try{
     let r=await call();
@@ -2203,7 +2214,7 @@ async function sync(show,choice){
       save();
     }
     if(legacy){
-      U.sync='Update the Google Apps Script deployment to sync setup and rows longer than eight sets.';
+      U.sync='Update needed. Ask the trainer to check crew sync. Plan changes and entries with more than eight sets are waiting.';
       return;
     }
     // Retry one concurrent write using the newer copy returned under the lock.
@@ -2211,7 +2222,7 @@ async function sync(show,choice){
       const remote=r.config?JSON.parse(r.config):null;
       const populated=remote?.people?.length;
       if(choice&&!choice.phone&&!populated){
-        U.sync='The sheet has no crew. This phone’s setup was kept.';
+        U.sync='There is no crew to download. This device’s changes are safe.';
         return;
       }
       const snapshot=JSON.stringify(cfg());
@@ -2223,22 +2234,22 @@ async function sync(show,choice){
       const download=choice ? !choice.phone : S.needInit || (!S.cfgDirty&&r.ts>S.cfgTs);
       if(download&&populated){
         if(snapshot!==before||(!choice&&S.cfgDirty)){S.needInit=false;S.cfgDirty=true;return conflict(r.ts)}
-        if(S.session){U.sync='Setup download paused until the workout ends.';return}
-        if(document.activeElement?.tagName==='INPUT'){U.sync='Setup download paused while editing.';later();return}
+        if(S.session){U.sync='Crew updates paused until the workout ends.';return}
+        if(document.activeElement?.tagName==='INPUT'){U.sync='Crew updates paused while editing.';later();return}
         applyCfg(remote);rememberSetup(r.ts,JSON.stringify(cfg()));
         break;
       }
       if(!S.cfgDirty&&!S.needInit)break;
       if(!S.people.length){
         if(populated)return conflict(r.ts);
-        U.sync='Add a crew member to sync setup.';return;
+        U.sync='Add a member in Crew to start syncing.';return;
       }
       if(!choice&&!S.needInit&&r.ts!==S.cfgTs){
         const merged=mergeWeights(S.cfgBase&&JSON.parse(S.cfgBase),cfg(),remote);
         if(!merged)return conflict(r.ts);
         // Finish uses current weights to build log rows. Do not change them mid-set.
-        if(S.session){U.sync='Weight merge paused until the workout ends.';return}
-        if(document.activeElement?.tagName==='INPUT'){U.sync='Weight merge paused while editing.';later();return}
+        if(S.session){U.sync='Weight updates paused until the workout ends.';return}
+        if(document.activeElement?.tagName==='INPUT'){U.sync='Weight updates paused while editing.';later();return}
         S.weights=merged.weights;S.orm=merged.orm;
         rememberSetup(r.ts,r.config);
         save();
@@ -2259,7 +2270,7 @@ async function sync(show,choice){
     }
     U.conflict=null;
     U.sync='Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-  }catch(e){if(current())U.sync='Could not sync. Will retry when there is signal.'}
+  }catch(e){if(current())U.sync='Could not sync. Changes are saved here. Try again when connected.'}
   finally{
     busy=false;
     if(current()){save();soft()}else later();

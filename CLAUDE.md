@@ -74,6 +74,10 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 - An exercise with `nw` (the "No weight" switch) tracks reps only and is skipped by all of the above.
 - `mergeWeights()` merges `orm` item by item exactly as it does `weights`. Any new per-lifter, per-exercise value should be added there, or it will count as a structural change and force the manual choice.
 
+## Sync controls
+
+Log and Settings use syncCard() for pending changes, connection status and manual retry. Keep the sync address inside the collapsed trainer-only advanced settings. Conflict choices affect the whole crew configuration. Keep both confirmations and the version checks.
+
 ## Trainer planner
 
 Plan opens on Calendar. Keep Calendar, 1-rep maxes and Setup behind the existing trainer lock. The max editor binds to orm directly. Optional people[].model controls the session athlete only. A missing value uses the original model. Female geometry uses signed XYZ offsets sampled from MakeHuman female targets in the same vertex order as the original body, scaled by 135. Hair is attached to the head transform.

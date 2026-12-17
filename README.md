@@ -37,7 +37,7 @@ The crew's sheet link is now built into the app (`SHEET_URL` near the top of the
 2. Extensions > Apps Script. Delete what is there and paste in all of `google-sheet-script.gs`. Save.
 3. Deploy > New deployment > type **Web app**. Set "Execute as" to **Me** and "Who has access" to **Anyone**. Deploy and approve the permission prompt.
 4. Copy the web app link (it ends in `/exec`).
-5. In the app: Settings > Google Sheet, paste the link.
+5. The hosted app connects automatically. For a custom deployment, unlock trainer mode and paste the link in **Settings > Crew sync > Advanced connection settings**.
 
 The first phone to connect uploads its names, weights and workouts. Every phone that connects after that downloads them, so set up the crew on one phone first.
 
@@ -57,7 +57,7 @@ With the original script, rows of up to eight sets still sync. Longer rows and s
 
 ## When setups differ
 
-When two phones change different working weights, the app combines the edits using the last shared setup. It waits for an active workout to finish before applying the combined weights. If both phones change the same weight differently, other setup details differ, or the phone lacks a saved comparison copy, the app keeps the conflicting copy on the phone. Finish any active workout, compare changes with your crew and choose **Use sheet setup** to discard local setup edits or **Use this phone’s setup** to replace the shared setup. This choice applies to the whole setup. Reapply any edits you want from the other copy. Workout logs sync separately.
+When two phones change different working weights, the app combines the edits using the last shared setup. It waits for an active workout to finish before applying the combined weights. If both phones change the same weight differently, other setup details differ, or the phone lacks a saved comparison copy, the app keeps the conflicting copy on the phone. Finish any active workout, compare changes with your crew and choose **Use the crew’s version** to discard local setup edits or **Use this device’s version for everyone** to replace the shared setup. This choice applies to the whole setup. Reapply any edits you want from the other copy. Workout logs sync separately.
 
 An empty crew cannot replace the shared setup. Use the sheet copy to restore a crew removed by mistake.
 
@@ -118,7 +118,7 @@ During a workout, tap **Show move** under the exercise chips to see a short anim
 - Set an exercise's Bar to 0 for machines and dumbbells. The app tracks weight and reps without plate math.
 - Settings > Plates is the number of plates you own in total (both sides). The math will never ask for more than you have.
 - When the app is updated online, phones pick up the new version the second time they open it with signal.
-- Until a Google Sheet is connected, the log lives only on that phone. Use Log > Export spreadsheet as a backup.
+- Until a Google Sheet is connected, the log lives only on that phone. Use Log > Export CSV as a backup.
 
 
 The 3D demos are illustrative and use one set of body proportions. Check the selected variation with your trainer. The 3D athlete is adapted from the [MakeHuman CC0 base mesh, macro targets and weights](https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md) and embedded in the page. No extra download is needed during a workout.
