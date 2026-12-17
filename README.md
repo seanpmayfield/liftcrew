@@ -93,6 +93,10 @@ Under **Plan > Groups**, the trainer can create groups. Each group has its own p
 
 With more than one group, pick yours at the top of the Today screen.
 
+## Exercise animations
+
+During a workout, tap **Show move** under the exercise chips to see a short animation of the movement. The app picks one from the exercise's name. The trainer can choose a different one, or none, under **Plan > Exercises > Animation**. They are built into the app and work with no signal.
+
 ## Notes
 
 - Set an exercise's Bar to 0 for machines and dumbbells. The app tracks weight and reps without plate math.
