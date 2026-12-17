@@ -74,6 +74,12 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 - An exercise with `nw` (the "No weight" switch) tracks reps only and is skipped by all of the above.
 - `mergeWeights()` merges `orm` item by item exactly as it does `weights`. Any new per-lifter, per-exercise value should be added there, or it will count as a structural change and force the manual choice.
 
+## Trainer planner
+
+Plan opens on Calendar. Keep Calendar, 1-rep maxes and Setup behind the existing trainer lock. The max editor binds to orm directly. Optional people[].model controls the session athlete only. A missing value uses the original model. Female geometry uses signed XYZ offsets sampled from MakeHuman female targets in the same vertex order as the original body, scaled by 135. Hair is attached to the head transform.
+
+Workout weekday is optional (Sunday 0, Saturday 6, unscheduled -1). datedPlan resolves one default workout per day. Group schedule or the ungrouped S.schedule holds optional YYYY-MM-DD entries with rest:true or a workout id and optional ordered ex array. Preserve absent keys for legacy sync comparisons. Calendar previews and session starts share loadPlan and suggest. Changes to an individual date must never modify a workout template or the current session.
+
 ## Groups and trainer mode
 
 - `S.groups` is an optional list of `{id, name, people, workouts, program, week, start, presets}`. `S.group` (local to the phone, not shared) is the selected group. `grp()`, `gPeople()`, `gWorkouts()`, `gProgram()` and `pweek()` return the active view and fall back to the whole crew and `S.program` when there are no groups. Use them instead of reading `S.people`, `S.workouts` or `S.program` directly on the start screen and when starting a workout.

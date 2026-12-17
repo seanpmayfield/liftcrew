@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -604,4 +604,68 @@ test('hiding the red overlay keeps target names and set loads intact',()=>{
     assert.match(html,/35 lb/);
     assert.match(html,/Demo .* Set 2/);
   }
+});
+
+test('calendar follows weekday names, explicit days, group boundaries and week filters',()=>{
+  const p=phone(()=>({})),{S,A,datedPlan}=p;
+  const [a,b]=S.workouts;
+  a.name='Monday · Strength';b.weekday=3;b.weeks=[2];
+  assert.equal(datedPlan('2026-03-09').workout.id,a.id);
+  assert.equal('schedule' in p.cfg(),false);
+  A.addG();
+  const group=S.groups[0];group.start='2026-03-02';
+  group.program.weeks=[{phase:'Volume'},{phase:'Strength',pct:80}];
+  assert.equal(datedPlan('2026-03-04').workout,undefined);
+  assert.equal(datedPlan('2026-03-11').workout.id,b.id);
+  assert.equal(datedPlan('2026-03-11').phase.pct,80);
+  assert.equal(datedPlan('2026-03-16').choices.length,0);
+  a.weekday=-1;assert.equal(datedPlan('2026-03-09').workout,undefined);
+  p.U.date='2026-03-09';p.saveDay({id:b.id});
+  assert.equal(datedPlan(p.U.date).workout.id,b.id);
+  A.addG();A.pickG({id:S.groups[1].id});
+  assert.equal(datedPlan(p.U.date).workout,undefined);
+});
+
+test('a one-day order syncs, starts on Today and leaves the template and active session alone',()=>{
+  const p=phone(()=>({})),q=phone(()=>({}));
+  p.S.people=[{id:'x',name:'Demo'}];
+  const w=p.S.workouts[0],original=[...w.ex];
+  p.saveDay({id:w.id});
+  p.A.dateExercise({op:'down',i:'0'});
+  p.A.dateExercise({op:'remove',i:'2'});
+  q.applyCfg(JSON.parse(JSON.stringify(p.cfg())));
+  q.vStart();q.A.start();
+  assert.deepEqual([...q.S.session.ex],[original[1],original[0]]);
+  assert.equal(q.S.session.cur,original[1]);
+  assert.deepEqual([...w.ex],original);
+  q.saveDay({rest:true});q.vStart();assert.equal(q.U.workout,null);
+  assert.equal(q.S.session.ex.length,2);
+  q.A.resetDate();assert.equal('schedule' in q.cfg(),false);
+});
+
+test('trainer maxes use shared estimates, filter members and escape names',()=>{
+  const p=phone(()=>({})),{S,U,A,V}=p;
+  S.people=[{id:'x',name:'<Demo>'},{id:'y',name:'Other'}];A.addG();
+  S.groups[0].people=['x'];U.plan='max';
+  S.orm.x={[S.exercises[0].id]:205};
+  assert.match(V.workouts(),/value="205"/);
+  assert.match(V.workouts(),/&lt;Demo&gt;/);
+  assert.doesNotMatch(V.workouts(),/Other/);
+  U.maxMode='member';S.exercises[1].nw=true;
+  assert.doesNotMatch(V.workouts(),/Bench Press/);
+  S.pin='locked';S.tr=false;
+  assert.doesNotMatch(V.workouts(),/maxLine|data-bind="orm/);
+});
+
+test('live demos follow member models without changing load calculations',()=>{
+  const {S,U,A,vSession,cfg,animSVG}=phone(()=>({})),id=S.exercises[0].id;
+  S.people=[{id:'x',name:'Demo A'},{id:'y',name:'Demo B',model:'female'}];
+  S.weights={x:{[id]:135},y:{[id]:135}};U.present=['x','y'];U.workout=S.workouts[0].id;U.demo=true;
+  A.start();
+  function current(pid){A.sel({pid});return JSON.parse(decodeURIComponent(vSession().match(/data-load="([^"]+)"/)[1]))}
+  const a=current('x'),b=current('y');
+  assert.equal(a.model,'male');assert.equal(b.model,'female');
+  assert.deepEqual(a.stack,b.stack);
+  assert.equal(cfg().people[1].model,'female');
+  assert.notEqual(animSVG('squat','b',a),animSVG('squat','b',b));
 });

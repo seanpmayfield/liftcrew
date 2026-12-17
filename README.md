@@ -80,11 +80,21 @@ Once someone has logged a set on an exercise, the app estimates their one-rep ma
 
 Turn **No weight** on (under Workouts) for bodyweight exercises. The app then tracks reps only.
 
+## Trainer planner
+
+Open **Plan** and choose a group at the top. This also selects the group on Today.
+
+- **Calendar** shows the weekly plan. Tap a date to see the exercise order, sets, reps and suggested starting loads for a member. Choose a workout or rest day, then add, remove or reorder exercises for that date. **Restore weekly plan** removes the date override. Today preselects the scheduled workout. A rest day leaves the selection empty.
+- **1-rep maxes** shows the whole group for one lift or all weighted exercises for one person. Edit the 1RM column directly. Working weights and maxes belong to the member across groups. Logged sets can update estimates.
+- **Setup** manages templates. Choose a recurring weekday per workout or let a leading weekday in the name set it. If several workouts match, the first is the default. Weekly template edits affect every group using that workout. A dated group program uses seven-day weeks from its start date. Without a start date the calendar repeats the stored week.
+
+Under **Crew**, open a member and choose **Exercise model**. The male and female models share the same exercises and weight calculations. Existing members keep the original model until changed.
+
 ## Trainer mode and groups
 
 Under **Settings > Trainer**, set a PIN. After that only a phone unlocked with the PIN can change groups, workouts, exercises, plates and the crew list. Everyone can still log workouts and change their own weights. The PIN prevents accidental changes; it is not strong security.
 
-Under **Plan > Groups**, the trainer can create groups. Each group has its own people, workouts, program weeks and preset weights. The first group starts with everyone and the current plan.
+Under **Plan > Setup > Groups**, the trainer can create groups. Each group has its own people, workouts, program weeks and preset weights. The first group starts with everyone and the current plan.
 
 - **Week 1 starts on:** with a date set, each phone shows the right week by itself. The arrows then only change the week you are viewing.
 - **% 1RM per week:** loads that share of each lifter's one-rep max. Leave it empty to use the planned reps and the effort note.
@@ -101,7 +111,7 @@ Red highlights show the main muscle groups for the demonstrated movement. Read *
 
 During a workout, the demo follows the selected lifter or the person up next. The caption shows the set and achievable weight. Plate colors and order match the workout card, from the inside out on each side. Dumbbell size changes with the weight. Tap a logged set to review its original load. Older sessions may only have a recorded total.
 
-During a workout, tap **Show move** under the exercise chips to see a short animation of the movement. Tap **Expand** for a larger view and **Shrink** to return. Drag the 3D athlete to rotate, select **Front**, **Side** or **Back**, or drag the timeline to inspect any part of a rep. On devices without WebGL a 2D demo appears instead. Use **Pause** to inspect a position or **0.5× speed** to slow down the loop. If Reduce Motion is enabled, tap **Play** to begin. The app picks a demo from the exercise name. The trainer can choose a different one, or none, under **Plan > Exercises > Animation**. Tap **Play** next to an exercise in Plan to preview it. Demos work offline.
+During a workout, tap **Show move** under the exercise chips to see a short animation of the movement. Tap **Expand** for a larger view and **Shrink** to return. Drag the 3D athlete to rotate, select **Front**, **Side** or **Back**, or drag the timeline to inspect any part of a rep. On devices without WebGL a 2D demo appears instead. Use **Pause** to inspect a position or **0.5× speed** to slow down the loop. If Reduce Motion is enabled, tap **Play** to begin. The app picks a demo from the exercise name. The trainer can choose a different one, or none, under **Plan > Setup > Exercises > Animation**. Tap **Play** next to an exercise in Plan to preview it. Demos work offline.
 
 ## Notes
 
