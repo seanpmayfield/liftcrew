@@ -11,6 +11,7 @@ A phone app (a web page you add to the iPhone home screen) for planning barbell 
 | File | What it is |
 | --- | --- |
 | `index.html` | The whole app |
+| `athlete-model.js` | The 3D athlete used in the exercise demos. Downloaded once and kept for offline use |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Make it installable and usable with no signal |
 | `google-sheet-script.gs` | Script to paste into the Google Sheet (not uploaded with the app) |
 
