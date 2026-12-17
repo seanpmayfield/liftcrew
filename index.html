@@ -140,7 +140,7 @@ body:has(.motionLarge){overflow:hidden}
 .card select{min-width:0}
 select[data-plan],#memberModel{appearance:auto;-webkit-appearance:menulist}
 </style>
-<script src="athlete-model.js" defer onload="dispatchEvent(new Event('athlete-model'))"></script>
+<script src="athlete-model.js" defer id="athleteModel"></script>
 </head>
 <body>
 <div id="app"></div>
@@ -1577,8 +1577,15 @@ const motionPlayer=(()=>{
    running:()=>playing,angle:angle=>{yaw=angle??athlete3D.view[key][0];paint()}};
 })();
 
-// athlete-model.js loads after the app starts. Swap the SVG preview for 3D if a demo is already open.
-window.addEventListener('athlete-model',()=>{if(document.querySelector('.demoStage'))render()});
+const demoPlaying=()=>U.playDemo??!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// The deferred script runs after this listener is installed. Only mount the
+// visible player. Rebuilding the page here would discard unsaved editor inputs.
+$('#athleteModel').addEventListener('load',()=>{
+  const stage=$('.demoStage');
+  if(stage)return motionPlayer.mount(stage,stage.dataset.move,demoPlaying());
+  const preview=$('.previewMove[aria-pressed=true]');
+  if(preview)motionPlayer.mount(preview,preview.dataset.key,true,true);
+});
 
 function loadCaption(load,name){
   if(!load)return '';
@@ -1594,7 +1601,7 @@ function loadCaption(load,name){
 function demoCard(ex,load,name){
   const key=animKey(ex);
   if(!key)return '';
-  const playing=U.playDemo??!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const playing=demoPlaying();
   return `<div class="card" style="padding:0 12px 6px">
     <button class="row moveToggle" data-act="demo" aria-expanded="${!!U.demo}"><b class="grow sm">${esc(ex.name)}</b><span class="sm b">${U.demo?'Hide move':'Show move'}</span></button>
     ${U.demo?`<div class="demoStage" data-move="${key}" data-load="${encodeURIComponent(JSON.stringify(load||null))}">${animSVG(key,playing||U.pausedMove===key?null:'b',load)}
@@ -1933,7 +1940,7 @@ function render(){
     if(U.playDemo===false)demo.pauseAnimations();
   }
   $('#nav').innerHTML=Object.keys(LABEL).map(t=>`<button class="${S.tab===t?'on':''}" data-act="tab" data-t="${t}"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${LABEL[t]}</button>`).join('');
-  motionPlayer.mount(stage,stage?.dataset?.move,U.playDemo??!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  motionPlayer.mount(stage,stage?.dataset?.move,demoPlaying());
   const sh=U.sheet;
   if(sh){const p=P(sh.pid),e=E(sh.exId),st=unit()==='kg'?[5,2.5]:[10,5];
     $('#ov').innerHTML=`<div class="ov" data-act="wClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)}</div><div class="name">${esc(p.name)}</div>
