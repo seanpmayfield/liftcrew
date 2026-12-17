@@ -95,6 +95,8 @@ With more than one group, pick yours at the top of the Today screen.
 
 ## Exercise animations
 
+In 3D, choose **Hide red** to see the athlete without highlights. **Show red** restores them. The target names stay visible either way. The athlete uses colors sampled from Mindfront’s Aksel material in the [MakeHuman CC0 natural male skin collection](https://static.makehumancommunity.org/assets/assetpacks/skins02.html).
+
 Red highlights show the main muscle groups for the demonstrated movement. Read **Targets** below the model or use **Back** to inspect the posterior view. The colors illustrate anatomy. Actual muscle recruitment varies with technique, equipment and individual anatomy.
 
 During a workout, the demo follows the selected lifter or the person up next. The caption shows the set and achievable weight. Plate colors and order match the workout card, from the inside out on each side. Dumbbell size changes with the weight. Tap a logged set to review its original load. Older sessions may only have a recorded total.

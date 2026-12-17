@@ -570,3 +570,38 @@ test('muscle masks distinguish opposing surfaces and mirror across both limbs',(
   }
   assert.deepEqual(sample([.25,8.48,1.3],0),{});
 });
+
+
+test('rep timing stays continuous and returns to the same pose across the loop',()=>{
+  const {ANIM,motionPlayer}=phone(()=>({}));
+  for(const name of Object.keys(ANIM)){
+    const at=x=>motionPlayer.position(name,x);
+    assert.equal(at(0),at(1),name);
+    let last=at(0),turns=0,direction=0;
+    for(let i=1;i<=400;i++){
+      const t=at(i/400),delta=t-last;
+      assert.ok(t>=0 && t<=1 && Math.abs(delta)<.02,name);
+      if(Math.abs(delta)>1e-7){
+        if(direction && Math.sign(delta)!==direction)turns++;
+        direction=Math.sign(delta);
+      }
+      last=t;
+    }
+    assert.equal(turns,1,name);
+  }
+});
+
+test('hiding the red overlay keeps target names and set loads intact',()=>{
+  const {U,demoCard,demoLoad}=phone(()=>({}));
+  U.demo=true;U.playDemo=false;
+  const ex={name:'DB Curl',pl:false};
+  const load=demoLoad(ex,{actual:35},2);
+  for(const hide of [true,false]){
+    U.hideMuscles=hide;
+    const html=demoCard(ex,load,'Demo');
+    assert.ok(html.includes('aria-pressed="'+(!hide)+'">'+(hide?'Show red':'Hide red')));
+    assert.match(html,/Biceps/);
+    assert.match(html,/35 lb/);
+    assert.match(html,/Demo .* Set 2/);
+  }
+});

@@ -86,6 +86,8 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 
 ## Exercise animations
 
+The studio renderer samples an embedded RGB triplet per body vertex, excluding the separate eyeballs. Regenerate these colors from the UVs if the vertex order changes. The light pass stores packed depth in a 1024 px framebuffer. Draw the floor, then the athlete and equipment using the same perspective projection. Keep the shoe and grip vertices inside the 16-bit index limit. U.hideMuscles is a local display preference. Check both states after switching exercises and logging a set.
+
 Keep targets keyed to ANIM. The legend, accessible canvas name, SVG highlight paths and 3D renderer use this mapping. anatomy evaluates muscle contours on the bind mesh before skinning. selectMuscles combines the relevant masks only on exercise changes. Leave equipment mask bytes zero. Check front, side and back views through a rep, including the SVG fallback.
 
 sessionDemo uses the highlighted row from rowsFor or the set open in the rep editor. Capture demoLoad before progression changes the weight. The local session.loads[exId][pid][j] snapshot keeps the original stack, colors and unit alongside sw without changing the Sheet format. Pass the same load to both renderers. Check switching lifters, editing past sets, kg rounding and empty bars.
