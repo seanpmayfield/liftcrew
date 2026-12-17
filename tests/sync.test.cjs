@@ -54,7 +54,7 @@ function phone(send){
   const ctx=vm.createContext({
     document:{addEventListener:noop,querySelector:s=>s==='#athleteModel'?modelScript:{}},window:{addEventListener:noop},
     location:{hostname:'localhost'},navigator:{},localStorage:{getItem:noop,setItem:noop},
-    setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
+    requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
       assert.equal(url,'mock');
       const reply=await send(options.body&&JSON.parse(options.body));
@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return {modelScript,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG})",ctx)};
+  return {modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -792,4 +792,40 @@ test('the loading view fits an empty sleeve and long custom stacks',()=>{
   const width=svg=>Number(svg.match(/viewBox="0 -78 ([\d.]+)/)[1]);
   assert.ok(width(heavy)>width(empty));
   assert.equal(heavy.match(/data-weight="45"/g).length,24);
+});
+
+test('a member swap pulls outside-in and adds inside-out without moving shared plates',()=>{
+  const {slidePlates,tick,window}=phone();
+  function diagram(pid,weights){
+    const parts=[];
+    function plate(weight,x){
+      const steel={style:{},querySelector:()=>({setAttribute(){}})};
+      return {dataset:{weight,x},classList:{add(){}},querySelector:()=>steel,
+        cloneNode:()=>plate(weight,x),remove(){this.removed=true},
+        setAttribute(k,v){if(k==='transform')this.position=parseFloat(v.slice(10))}};
+    }
+    weights.forEach((w,i)=>parts.push(plate(w,130+i*30)));
+    return {dataset:{pid,ex:'squat',tip:321,collar:100},isConnected:true,
+      querySelectorAll:()=>parts,appendChild:p=>parts.push(p),parts,
+      visible:()=>parts.filter(p=>!p.removed&&!(p.position>340)).map(p=>p.dataset.weight)};
+  }
+  const a=diagram('a',[45,25,10]),b=diagram('b',[45,5,5]);
+  slidePlates(a,b);
+  tick(0);assert.deepEqual(b.visible(),[45,25,10]);
+  tick(450);assert.deepEqual(b.visible(),[45,25]);
+  tick(900);assert.deepEqual(b.visible(),[45]);
+  tick(1350);assert.deepEqual(b.visible(),[45,5]);
+  tick(1800);assert.deepEqual(b.visible(),[45,5,5]);
+  assert.equal(b.parts[0].position,undefined);
+  window.matchMedia=()=>({matches:true});
+  const empty=diagram('c',[]);
+  slidePlates(a,empty);
+  assert.deepEqual(empty.visible(),[]);
+});
+
+test('members with different stacks share the same sleeve and framing',()=>{
+  const {barSVG}=phone();
+  const rows=[{stack:[45,45,25,10,5,2.5]},{stack:[]}];
+  const layout=r=>barSVG(r.stack,0,rows).match(/data-tip="[^"]+" data-collar="[^"]+" viewBox="[^"]+"/)[0];
+  assert.equal(layout(rows[0]),layout(rows[1]));
 });
