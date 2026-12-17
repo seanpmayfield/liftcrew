@@ -1,5 +1,7 @@
 # Barbell Math (liftcrew)
 
+Before editing, read [AGENTS.md](AGENTS.md) for the shared Codex and Claude workflow, test cases and handoff checklist.
+
 A phone web app for a small group sharing one barbell. It orders lifters heaviest first, works out which plates go on, and tells the group what to pull or add between lifters. It also logs reps per set and syncs finished workouts to a Google Sheet.
 
 - Live app: https://seanpmayfield.github.io/liftcrew/
@@ -83,7 +85,7 @@ The app talks to an Apps Script web app whose URL the user pastes into Settings.
 Rules worth keeping:
 
 - POST bodies are sent without a Content-Type header, so they go as `text/plain`. That keeps them "simple" requests with no CORS preflight, which Apps Script cannot answer. Do not add a JSON content type.
-- Setup sync is last-write-wins by timestamp. On first contact with a sheet (`S.needInit`), the phone adopts the sheet's setup if it contains a crew; otherwise it uploads its own once it has at least one person. A phone with no crew never uploads.
+- On first contact (`S.needInit`), a phone adopts a populated sheet or uploads its own setup if it has a crew. Later, a dirty setup can upload even with an empty crew. The phone checks timestamps when downloading. The script accepts config writes in arrival order without comparing timestamps.
 - Sync runs on load, on coming back online, when the app returns to the foreground, a few seconds after a setup change, and every minute while anything is pending.
 - `soft()` re-renders after a sync only when no input has focus.
 - Changing `google-sheet-script.gs` means the sheet owner must paste it again and publish a new version under Deploy > Manage deployments. The URL stays the same.
@@ -100,4 +102,4 @@ Rules worth keeping:
 
 - Google Sheet sync has not been run against a real sheet.
 - Installing and running offline on a real iPhone has not been checked.
-- Two phones editing the same setup at the same time resolve as last write wins. Logged rows are not affected.
+- Concurrent setup edits can overwrite each other. A delayed write with an older timestamp can leave phones out of sync. Log rows are stored separately.
