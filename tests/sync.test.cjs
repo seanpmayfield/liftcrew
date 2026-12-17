@@ -412,10 +412,12 @@ test('exercise poses keep planted contacts and rotating joints through each rep'
       if(key==='squat')assert.ok(Math.abs(Math.hypot(p.hip[0]-p.knee[0],p.hip[1]-p.knee[1])-22.25)<.01);
     }
   }
-  U.demo=true;U.playDemo=false;
-  assert.doesNotMatch(demoCard({name:'Squat'}),/<animate/);
-  U.playDemo=true;U.slow=true;
-  assert.match(demoCard({name:'Squat'}),/dur="6.4s"/);
+  // The workout demo is always on: it animates at one speed and has no controls.
+  const card=demoCard({name:'Squat'});
+  assert.match(card,/^<div class="demoStage" data-move="squat"/);
+  assert.match(card,/<animate/);
+  assert.match(card,/dur="3.2s"/);
+  assert.doesNotMatch(card,/<button|<input|data-act=|repTime|Show move/);
 });
 
 test('all animated limbs share a closed timeline with ordered keyframes',()=>{
@@ -536,12 +538,11 @@ test('kg inventory, empty bar and unloaded demos never invent plates',()=>{
 
 test('every demo names and draws its muscle targets in the player and SVG fallback',()=>{
   const {ANIM,targets,targetText,U,demoCard,animSVG}=phone(()=>({}));
-  U.demo=true;U.playDemo=false;
   assert.deepEqual(Object.keys(targets).sort(),Object.keys(ANIM).sort());
   for(const key of Object.keys(ANIM)){
     const label=targetText(key);
     assert.ok(label && !label.includes('undefined'),key);
-    assert.ok(demoCard({name:'Test',anim:key}).includes(label),key);
+    assert.ok(demoCard({name:'Test',anim:key}).includes('data-move="'+key+'"'),key);
     for(const still of ['a','b',null])assert.match(animSVG(key,still),/#ef343d/,key);
   }
   assert.equal(targetText('curl'),'Biceps');
@@ -591,19 +592,15 @@ test('rep timing stays continuous and returns to the same pose across the loop',
   }
 });
 
-test('hiding the red overlay keeps target names and set loads intact',()=>{
-  const {U,demoCard,demoLoad}=phone(()=>({}));
-  U.demo=true;U.playDemo=false;
+test('the workout demo is only the animation and carries the set load for the 3D bar',()=>{
+  const {demoCard,demoLoad}=phone(()=>({}));
   const ex={name:'DB Curl',pl:false};
-  const load=demoLoad(ex,{actual:35},2);
-  for(const hide of [true,false]){
-    U.hideMuscles=hide;
-    const html=demoCard(ex,load,'Demo');
-    assert.ok(html.includes('aria-pressed="'+(!hide)+'">'+(hide?'Show red':'Hide red')));
-    assert.match(html,/Biceps/);
-    assert.match(html,/35 lb/);
-    assert.match(html,/Demo .* Set 2/);
-  }
+  const html=demoCard(ex,demoLoad(ex,{actual:35},2),'Demo');
+  assert.doesNotMatch(html,/<button|<input|data-act=|Hide red|Targets/);
+  const load=JSON.parse(decodeURIComponent(html.match(/data-load="([^"]+)"/)[1]));
+  assert.equal(load.actual,35);
+  assert.equal(load.number,2);
+  assert.equal(demoCard({name:'Unmatched move'}),'');
 });
 
 test('calendar follows weekday names, explicit days, group boundaries and week filters',()=>{
@@ -748,13 +745,12 @@ test('deferred model upgrades the open workout in place while editing weights or
       if(selector==='#'+editor)return input;
       assert.fail('Unexpected redraw or lookup '+selector);
     };
-    p.U.playDemo=false;
     if(editor==='wIn')p.U.sheet={val:135};
     else p.U.reps={val:8};
     const calls=[];
     p.motionPlayer.mount=(...args)=>calls.push(args);
     p.modelScript.dispatchEvent(new Event('load'));
-    assert.deepEqual(calls,[[stage,'squat',false]]);
+    assert.deepEqual(calls,[[stage,'squat',true]]);
     assert.equal(input.value,value);
   }
 });
