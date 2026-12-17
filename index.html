@@ -258,6 +258,11 @@ function inv(keep){
 const sum=a=>a.reduce((x,y)=>x+y,0);
 // Nested loading: the lightest lifter's plates go on first and each heavier lifter's extras go outside them.
 // When the plates on hand can't do that exactly, keep as many inner plates as possible and swap the rest.
+function sharedPlates(a,b){
+  let i=0;
+  while(i<a.length&&a[i]===b[i])i++;
+  return i;
+}
 function plan(list,bar){
   const asc=[...list].sort((a,b)=>a.w-b.w);let prev=[];
   const rows=asc.map(l=>{
@@ -276,8 +281,7 @@ function plan(list,bar){
   }).reverse();
   let moved=0;const n=rows.length;
   rows.forEach((r,i)=>{
-    const nx=rows[(i+1)%n].stack;let cp=0;
-    while(cp<r.stack.length&&cp<nx.length&&r.stack[cp]===nx[cp])cp++;
+    const nx=rows[(i+1)%n].stack,cp=sharedPlates(r.stack,nx);
     r.pull=n>1?r.stack.slice(cp):[];r.add=n>1?nx.slice(cp):[];moved+=r.pull.length+r.add.length;
   });
   return{rows,moved};
@@ -312,26 +316,35 @@ function plateList(a){
   const m=new Map();a.forEach(w=>m.set(w,(m.get(w)||0)+1));
   return[...m].map(([w,n])=>fmt(w)+(n>1?' ×'+n:'')).join(' + ');
 }
-function barSVG(stack,hl){
+function barSVG(stack,hl,rows=[],pid="",exercise=""){
   // A single sleeve, viewed from its free end. Draw inside to outside so
   // smaller plates reveal the larger faces behind them.
   const ws=S.settings.plates.map(p=>p[0]).sort((a,b)=>b-a);
   const max=Math.max(ws[0]||45,...stack),depth=.48;
-  const widths=stack.map(w=>17+14*Math.sqrt(w/max));
-  const total=widths.reduce((a,b)=>a+b,0);
-  const length=Math.max(340,126+total+78),tip=length-19;
-  let x=Math.max(74,152-total*.48);
+  const width=w=>17+14*Math.sqrt(w/max);
+  // Use the same camera and collar position for every member of this exercise.
+  const span=Math.max(sum(stack.map(width)),...rows.map(r=>sum(r.stack.map(width))));
+  const length=Math.max(340,204+span),tip=length-19;
+  const collar=Math.max(74,152-span*.48);
+  let x=collar;
   const metal=(start,end,r)=>`<g>
     <ellipse cx="${start}" rx="${r*depth}" ry="${r}" fill="url(#steel)"/>
     <rect x="${start}" y="${-r}" width="${end-start}" height="${2*r}" fill="url(#steel)"/>
     <ellipse cx="${end}" rx="${r*depth}" ry="${r}" fill="url(#end)" stroke="#c2cbd2" stroke-width=".65"/>
   </g>`;
+  // Each face covers the shaft behind it. Redraw the exposed steel from
+  // its hub to the fixed end cap, including while a plate is moving.
+  const sleeve=length=>`<g class="sleeve">
+    <ellipse rx="5.04" ry="10.5" fill="url(#steel)"/>
+    <rect y="-10.5" width="${length}" height="21" fill="url(#steel)"/>
+    <use href="#sleeveTip" x="${length}"/>
+  </g>`;
   const parts=stack.map((w,i)=>{
-    const r=24+43*Math.sqrt(w/max),a=r*depth,b=widths[i];
+    const r=24+43*Math.sqrt(w/max),a=r*depth,b=width(w);
     const color=COL[Math.max(0,ws.indexOf(w))%COL.length],off=i>=stack.length-hl;
     const label=fmt(w),size=Math.min(15,1.4*r/label.length);
     x+=b;
-    return `<g transform="translate(${x} 0)" data-weight="${label}">
+    return `<g transform="translate(${x} 0)" data-weight="${label}" data-x="${x}">
       <path d="M0 ${-r}h-${b}a${a} ${r} 0 0 0 0 ${2*r}H0Z" fill="${color}"/>
       <path d="M0 ${-r}h-${b}a${a} ${r} 0 0 0 0 ${2*r}H0Z" fill="url(#tread)" stroke="${off?'#fff':'#080b12'}" stroke-width="${off?2.3:1.4}"/>
       <text transform="translate(${-a-b*.48+4} 0) rotate(-90)" text-anchor="middle" font-size="${size}" font-weight="900" fill="#0b1017">${label}</text>
@@ -348,10 +361,11 @@ function barSVG(stack,hl){
           <text y="${r*.73}" font-size="${r*.17}" letter-spacing="1">${unit().toUpperCase()}</text>
         </g>
       </g>
+      ${sleeve(tip-x)}
     </g>`;
   }).join('');
   const description=stack.length?stack.map(fmt).join(', ')+' '+unit()+' per side, inside to outside':'Empty sleeve';
-  return `<svg class="bar" viewBox="0 -78 ${length} 156" role="img" aria-label="${esc(description)}">
+  return `<svg class="bar" data-pid="${esc(pid)}" data-ex="${esc(exercise)}" data-tip="${tip}" data-collar="${collar}" viewBox="0 -78 ${length} 156" role="img" aria-label="${esc(description)}">
     <defs>
       <linearGradient id="steel" x2="0" y2="1">
         <stop stop-color="#546173"/><stop offset=".16" stop-color="#c7ced7"/><stop offset=".27" stop-color="#ffffff"/>
@@ -366,16 +380,19 @@ function barSVG(stack,hl){
       <linearGradient id="rubber" x2=".4" y2="1"><stop stop-color="#535e69"/><stop offset=".31" stop-color="#222934"/><stop offset=".84" stop-color="#080b10"/><stop offset="1" stop-color="#222835"/></linearGradient>
       <linearGradient id="face" x2=".7" y2="1"><stop stop-color="#131821"/><stop offset=".55" stop-color="#363f4b"/><stop offset="1" stop-color="#141a22"/></linearGradient>
       <pattern id="knurl" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 0L4 4M4 0L0 4" stroke="#141d2b" stroke-width=".55"/></pattern>
+      <g id="sleeveTip">
+        <ellipse rx="5.04" ry="10.5" fill="url(#end)" stroke="#c2cbd2" stroke-width=".65"/>
+        <path d="M-5 -10.5a5 10.5 0 0 1 0 21" fill="none" stroke="#202736" stroke-width="1.2"/>
+        <path d="M-7 -10.5a5 10.5 0 0 1 0 21" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".6"/>
+        <ellipse cx=".4" rx="3.4" ry="7.5" fill="#27303b" stroke="#e5ecf1" stroke-width=".6"/>
+        <ellipse cx=".6" rx="1.3" ry="2.8" fill="#99a2ac"/>
+      </g>
     </defs>
-    ${metal(-4,x-total-15,6.2)}
-    <rect y="-6" width="${x-total-40}" height="12" fill="url(#knurl)" opacity=".68"/>
-    ${metal(x-total-16,x-total,18)}
+    ${metal(-4,collar-15,6.2)}
+    <rect y="-6" width="${collar-40}" height="12" fill="url(#knurl)" opacity=".68"/>
+    ${metal(collar-16,collar,18)}
+    <g transform="translate(${collar} 0)">${sleeve(tip-collar)}</g>
     ${parts}
-    ${metal(x,tip,10.5)}
-    <path d="M${tip-5} -10.5a5 10.5 0 0 1 0 21" fill="none" stroke="#202736" stroke-width="1.2"/>
-    <path d="M${tip-7} -10.5a5 10.5 0 0 1 0 21" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".6"/>
-    <ellipse cx="${tip+.4}" rx="3.4" ry="7.5" fill="#27303b" stroke="#e5ecf1" stroke-width=".6"/>
-    <ellipse cx="${tip+.6}" rx="1.3" ry="2.8" fill="#99a2ac"/>
   </svg>`;
 }
 
@@ -1721,9 +1738,9 @@ function vSession(){
     hero=`<div class="hero">
       <div class="row"><div class="grow"><div class="tag">${hi===up?'Up now':'Viewing'}</div><div class="name">${esc(r.name)}</div></div>
       ${ex.nw?'<div class="mut b">No weight</div>':`<button class="big" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):'—'}<small>${unit()}</small></button>`}</div>
+      ${bb?barSVG(r.stack,off,rows,r.pid,ex.id)+`<div class="sm mut">Per side: ${r.stack.length?r.stack.map(fmt).join(' · '):'empty bar'}${off&&rows.length>1?` &nbsp;·&nbsp; outlined plates come off for ${esc(nx.name)}`:''}</div>`:''}
       ${r.w&&r.actual!==r.w?`<div class="sm" style="color:#ffb84d">Closest to ${fmt(r.w)} with your plates</div>`:''}
       ${info(r.pid)}
-      ${bb?barSVG(r.stack,off)+`<div class="sm mut">Per side: ${r.stack.length?r.stack.map(fmt).join(' · '):'empty bar'}${off&&rows.length>1?` &nbsp;·&nbsp; outlined plates come off for ${esc(nx.name)}`:''}</div>`:''}
       ${act?`<div class="do">${act}</div>`:''}
       <div class="row" style="margin-top:12px"><div class="sets grow">${bubbles(r,ex,sets)}</div><span class="mut sm">${ex.sets} × ${rng(ex)}</span></div>
     </div>`;
@@ -1958,10 +1975,66 @@ V.settings=()=>`<h1>Settings</h1>
 
 const ICON={today:'<path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/>',people:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.9c1.7.8 2.7 2.5 3 5.1"/>',workouts:'<path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',history:'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',settings:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
 const LABEL={today:'Today',people:'Crew',workouts:'Plan',history:'Log',settings:'Settings'};
+function slidePlates(old,bar){
+  if(!old?.dataset?.pid||!bar||old.dataset.pid===bar.dataset.pid||
+     old.dataset.ex!==bar.dataset.ex||old.dataset.collar!==bar.dataset.collar||
+     old.dataset.tip!==bar.dataset.tip||!demoPlaying())return;
+  const plates=svg=>Array.from(svg.querySelectorAll('[data-weight]:not(.leaving)'));
+  const before=plates(old),after=plates(bar),weight=p=>p.dataset.weight;
+  const keep=sharedPlates(before.map(weight),after.map(weight));
+  const outgoing=before.slice(keep),incoming=after.slice(keep);
+  if(!outgoing.length&&!incoming.length)return;
+
+  // Clone departing plates in drawing order, then remove the outermost first.
+  // A rapid second switch always reads the last requested stack, never a ghost.
+  const leaving=outgoing.map(p=>{
+    const copy=p.cloneNode(true);
+    copy.classList.add('leaving');
+    copy.setAttribute('aria-hidden','true');
+    bar.appendChild(copy);
+    return copy;
+  });
+  const tip=+bar.dataset.tip,away=tip+90;
+  const moves=leaving.reverse().concat(incoming);
+  const duration=Math.min(560,1800/moves.length);
+  function position(p,x){
+    p.setAttribute('transform',`translate(${x} 0)`);
+    const steel=p.querySelector('.sleeve');
+    steel.style.display=x>tip?'none':'';
+    if(x<=tip){
+      steel.querySelector('rect').setAttribute('width',tip-x);
+      steel.querySelector('use').setAttribute('x',tip-x);
+    }
+  }
+  for(const p of leaving)position(p,+p.dataset.x);
+  for(const p of incoming)position(p,away);
+  let start,index=0;
+  function frame(now){
+    if(!bar.isConnected)return;
+    if(start==null)start=now;
+    const progress=demoPlaying()?(now-start)/duration:moves.length;
+    while(index<moves.length){
+      const p=moves[index],seat=+p.dataset.x,t=Math.min(1,progress-index);
+      const out=index<leaving.length;
+      const ease=t*t*(3-2*t);
+      if(t<1){
+        position(p,seat+(away-seat)*(out?ease:1-ease));
+        requestAnimationFrame(frame);
+        return;
+      }
+      if(out)p.remove();
+      else position(p,seat);
+      index++;
+    }
+  }
+  requestAnimationFrame(frame);
+}
 function render(){
   if(!V[S.tab])S.tab='today';
   const oldStage=$('.demoStage'),time=oldStage?.querySelector?.('svg')?.getCurrentTime?.();
+  const oldBar=$('svg.bar');
   $('#app').innerHTML=conflictCard()+V[S.tab]();
+  slidePlates(oldBar,$('svg.bar'));
   const stage=$('.demoStage'),demo=stage?.querySelector?.('svg');
   if(demo?.querySelector('animate,animateTransform')){
     if(oldStage?.dataset?.move===stage.dataset.move&&time!=null)demo.setCurrentTime(time);

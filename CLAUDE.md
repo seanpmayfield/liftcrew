@@ -50,7 +50,9 @@ Plain JavaScript, in this order: constants and state, plate math, views, actions
 
 ## Plate math
 
-All in `plan(list, bar)`. Weights are handled as integers in quarter units (`Q = 4`) to avoid floating-point errors with 2.5 and 1.25 plates.
+`slidePlates` compares the previous and current loading diagrams on member switches within an exercise. It shares `sharedPlates` with the planner, respects reduced motion and never changes session state.
+
+Plate calculations are in `plan(list, bar)`. Weights are handled as integers in quarter units (`Q = 4`) to avoid floating-point errors with 2.5 and 1.25 plates.
 
 1. Lifters are processed lightest first. The lightest lifter's plates form the inner stack.
 2. Each heavier lifter keeps the lighter lifter's stack and adds plates outside it (nested loading), so stepping down is only pulling outer plates.
