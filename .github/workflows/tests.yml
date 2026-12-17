@@ -1,0 +1,23 @@
+name: Tests
+
+# Runs the sync and app regression tests on every pull request and on main.
+# The "test" job is a required check on main, so keep the job name.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/sync.test.cjs

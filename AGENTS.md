@@ -5,7 +5,7 @@ LiftCrew (Barbell Math) helps a group share one bar and record sets on iPhones w
 ## Coordinate changes
 
 1. Read [CLAUDE.md](CLAUDE.md) for the app design and [README.md](README.md) for user setup. Check the current branch, `git status -sb`, recent commits and relevant open pull requests. Preserve other contributors' edits.
-2. Use a short-lived branch from current `main` for new work. For a handoff, continue from the agreed branch and commit. Pushing to `main` publishes the site through GitHub Pages.
+2. Use a short-lived branch from current `main` for new work and open a pull request. `main` is protected: direct pushes are refused, and a pull request needs the `test` check (`node --test tests/sync.test.cjs`, run by `.github/workflows/tests.yml`) to pass before it can merge. For a handoff, continue from the agreed branch and commit. Merging to `main` publishes the site through GitHub Pages.
 3. Split work by function when both agents touch `index.html`. Name the functions in the task or PR. For overlapping changes, have one agent implement and the other review the diff. Avoid whole-file formatting.
 4. Before handing off, check the full diff against the base and run `git diff --check` on the changes. Include the branch and commit, changed behavior, checks run and results, untested cases, and the next action. Flag any Apps Script deployment separately.
 
