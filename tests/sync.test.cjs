@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,sync,save})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,sync,save,suggest,learn,effort})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -268,4 +268,67 @@ test('a stale phone defers a weight merge until the current workout ends',async(
   b.S.session=null;await b.sync();
   assert.equal(b.S.weights.p.x,8);
   assert.deepEqual(JSON.parse(send().config).weights,{p:{x:8,y:10}});
+});
+
+test('one-rep maxes merge between phones alongside weights',async()=>{
+  const {send}=backend();
+  const a=phone(send),b=phone(send);
+  a.S.people=[{id:'p',name:'P'},{id:'q',name:'Q'}];a.save(1);
+  await a.sync();await b.sync();
+  a.S.weights.p={x:100};a.S.orm.p={x:133.3};a.save(1);
+  b.S.weights.q={x:50};b.S.orm.q={x:70};b.save(1);
+  await a.sync();await b.sync();
+  const sheet=JSON.parse(send().config);
+  assert.equal(sheet.weights.p.x,100);
+  assert.equal(sheet.orm.p.x,133.3);
+  assert.equal(sheet.weights.q.x,50);
+  assert.equal(sheet.orm.q.x,70);
+  assert.ok(b.U.conflict==null);
+  assert.equal(b.S.cfgDirty,false);
+  assert.equal(b.S.orm.p.x,133.3);
+  await a.sync();
+  assert.equal(a.S.orm.q.x,70);
+});
+
+test('the same lifter’s one-rep max changed on two phones still asks',async()=>{
+  const {send}=backend();
+  const a=phone(send),b=phone(send);
+  a.S.people=[{id:'p',name:'P'}];a.save(1);
+  await a.sync();await b.sync();
+  a.S.orm.p={x:120};a.save(1);await a.sync();
+  b.S.orm.p={x:140};b.save(1);await b.sync();
+  assert.equal(b.U.conflict,a.S.cfgTs);
+  assert.equal(JSON.parse(send().config).orm.p.x,120);
+});
+
+test('one-rep-max suggestions adjust after a short set and rise only for next time',()=>{
+  const p=phone(()=>({}));
+  const ex={id:'x',name:'X',bar:45,sets:3,reps:6,top:10,pl:true};
+  const s={rir:2,k:1,pct:0,ov:{}};
+  p.S.people=[{id:'p',name:'P'}];p.S.exercises=[ex];
+  assert.equal(p.suggest(ex,'p',s),0);                 // no estimate yet
+  assert.equal(p.learn(ex,'p',100,8,s,false),'');       // first set establishes it quietly
+  assert.equal(p.S.orm.p.x,133.3);
+  assert.equal(p.suggest(ex,'p',s),100);
+  assert.equal(p.learn(ex,'p',100,7,s,false),'');       // inside the range: unchanged
+  assert.equal(p.S.orm.p.x,133.3);
+  assert.match(p.learn(ex,'p',100,4,s,false),/Next set: 85 lb/); // fell short: lighter straight away
+  assert.equal(p.S.orm.p.x,113.3);
+  assert.equal(p.S.weights.p.x,85);
+  assert.match(p.learn(ex,'p',85,10,s,false),/up to 119/);       // top of range: heavier next workout
+  assert.equal(p.S.weights.p.x,85);
+  assert.equal(p.suggest(ex,'p',{rir:2,k:0.9}),80);     // deload week is lighter
+  assert.equal(p.suggest(ex,'p',{pct:50}),60);          // a trainer percent overrides the formula
+  assert.equal(p.learn(ex,'p',110,8,s,true),'');        // hand-set weight inside the range becomes the new basis
+  assert.equal(p.suggest(ex,'p',s),110);
+  assert.equal(p.learn({...ex,nw:true},'p',0,12,s,false),'');
+  assert.equal(p.S.cfgDirty,true);
+});
+
+test('effort is read per workout day from the week note',()=>{
+  const p=phone(()=>({}));
+  assert.equal(p.effort('2-3 RIR · Tuesday 3-4 RIR','Monday · Push'),2.5);
+  assert.equal(p.effort('2-3 RIR · Tuesday 3-4 RIR','Tuesday · Accessories'),3.5);
+  assert.equal(p.effort('2 RIR · Tuesday 3-4 RIR','Friday · Legs'),2);
+  assert.equal(p.effort('','Anything'),2);
 });

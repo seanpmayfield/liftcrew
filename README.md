@@ -69,6 +69,17 @@ An empty crew cannot replace the shared setup. Use the sheet copy to restore a c
 4. Tap any weight to change it. The change is saved for next time.
 5. Switch exercises with the chips at the top. **Finish** saves the workout to the Log.
 
+## Suggested weights
+
+Once someone has logged a set on an exercise, the app estimates their one-rep max and suggests their working weight at the start of each workout, based on the planned reps and that week's effort target. You can also type a one-rep max under Crew.
+
+- One tap logs the planned reps, which is the middle of the range. Tap again to enter what you actually did.
+- Fall short of the range and the estimate drops and the remaining sets get lighter straight away.
+- Reach the top of the range and the estimate rises for the next workout.
+- Tap a weight to set it by hand. A hand-set weight is left alone for that workout and becomes the new basis.
+
+Turn **No weight** on (under Workouts) for bodyweight exercises. The app then tracks reps only.
+
 ## Notes
 
 - Set an exercise's Bar to 0 for machines and dumbbells. The app tracks weight and reps without plate math.

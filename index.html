@@ -91,7 +91,7 @@ function defaults(){
   const ex=[['Squat',3,8],['Bench Press',3,8],['Deadlift',3,5],['Overhead Press',3,8],['Barbell Row',3,8]].map(([name,sets,reps])=>({id:uid(),name,bar:45,sets,reps,pl:true}));
   return {settings:{unit:'lb',plates:PLATES.lb.map(p=>p.slice()),syncUrl:''},people:[],exercises:ex,
     workouts:[{id:uid(),name:'Day A',ex:[ex[0].id,ex[1].id,ex[4].id]},{id:uid(),name:'Day B',ex:[ex[2].id,ex[3].id]}],
-    weights:{},session:null,history:[],queue:[],cfgTs:0,cfgDirty:false,needInit:false,tab:'today'};
+    weights:{},orm:{},session:null,history:[],queue:[],cfgTs:0,cfgDirty:false,needInit:false,tab:'today'};
 }
 let S;
 try{S=Object.assign(defaults(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=defaults()}
@@ -106,13 +106,63 @@ useDefaultSheet();
 function migrate(){S.exercises.forEach(e=>{if(e.pl==null)e.pl=e.bar>0})}
 migrate();
 const rng=e=>e.top>e.reps?e.reps+'–'+e.top:String(e.reps);   // "6–10" or "8"
-const tapReps=e=>e.top>e.reps?e.top:e.reps;                    // what one tap logs
+const tapReps=e=>e.top>e.reps?Math.round((e.reps+e.top)/2):e.reps; // what one tap logs: the planned reps (middle of the range)
+const topOf=e=>e.top>e.reps?e.top:e.reps+2;                     // reps that count as beating the plan
 const wk=()=>Math.min(Math.max(1,S.settings.week||1),S.program.weeks.length);
 const U={workout:null,present:null,sel:null,sheet:null,reps:null,open:null,sync:''};
 function save(cfgChanged){if(cfgChanged)S.cfgDirty=true;localStorage.setItem(KEY,JSON.stringify(S));if(cfgChanged)later()}
 const P=id=>S.people.find(p=>p.id===id), E=id=>S.exercises.find(e=>e.id===id);
 const wOf=(pid,exId)=>+(S.weights[pid]&&S.weights[pid][exId])||0;
 const unit=()=>S.settings.unit;
+const ormOf=(pid,exId)=>+(S.orm[pid]&&S.orm[pid][exId])||0;
+
+/* ---------- one-rep-max suggestions ---------- */
+// Reps in reserve for this week and workout, read from text such as "2-3 RIR · Tuesday 3-4 RIR". Defaults to 2.
+function effort(note,wname){
+  let gen=null,day=null;const d=String(wname||'').split(/[^A-Za-z]/)[0].toLowerCase();
+  for(const m of String(note||'').matchAll(/(?:([A-Za-z]+day)\s*:?\s*)?(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*RIR/gi)){
+    const v=m[3]?(+m[2]+ +m[3])/2:+m[2];
+    if(m[1]){if(d&&m[1].toLowerCase()===d)day=v}else if(gen==null)gen=v;
+  }
+  return day!=null?day:gen!=null?gen:2;
+}
+const rirOf=s=>s&&s.rir!=null?s.rir:2;
+// Share of the one-rep max to load: the week's percent if the trainer set one, otherwise from planned reps and effort (Epley).
+function factor(ex,s){return s&&s.pct?s.pct/100:((s&&s.k)||1)/(1+(tapReps(ex)+rirOf(s))/30)}
+function stepFor(ex,w){
+  if(ex.pl){const m=Math.min(...S.settings.plates.map(p=>p[0]).filter(x=>x>0));return 2*(isFinite(m)?m:2.5)}
+  return unit()==='lb'?(w<40?2.5:5):(w<20?1:2.5);
+}
+function suggest(ex,pid,s){
+  const o=ormOf(pid,ex.id);if(!o||ex.nw)return 0;
+  const w=o*factor(ex,s),st=stepFor(ex,w);
+  return Math.max(ex.pl?ex.bar:0,Math.round(w/st)*st);
+}
+// Update the estimated one-rep max from a logged set. Returns a note for the lifter, or ''.
+//  - below the rep range: treated as an all-out set, the estimate drops and the remaining sets get lighter
+//  - at or above the top of the range: the estimate can only rise, and takes effect next workout
+//  - inside the range: no change, unless there is no estimate yet or the weight was set by hand
+function learn(ex,pid,w,r,s,manual){
+  if(ex.nw||!(w>0))return '';
+  const o=ormOf(pid,ex.id);let n=o;
+  if(r<ex.reps)n=w*(1+r/30);
+  else if(r>=topOf(ex))n=Math.max(o,w*(1+(r+rirOf(s))/30)/((s&&!s.pct&&s.k)||1));
+  else if(!o||manual)n=w/factor(ex,s);
+  n=Math.round(n*10)/10;
+  if(n===o)return '';
+  (S.orm[pid]||(S.orm[pid]={}))[ex.id]=n;
+  let msg='';
+  if(r<ex.reps){
+    const nw=suggest(ex,pid,s);
+    if(nw&&nw<w){(S.weights[pid]||(S.weights[pid]={}))[ex.id]=nw;if(s&&s.ov&&s.ov[ex.id])delete s.ov[ex.id][pid];
+      msg=`Fell short of ${ex.reps}, so the estimated 1-rep max is now ${fmt(n)} ${unit()}. Next set: ${fmt(nw)} ${unit()}.`}
+  }else if(o&&n>o&&r>=topOf(ex))msg=`Estimated 1-rep max is up to ${fmt(n)} ${unit()}. Next workout starts heavier.`;
+  save(1);
+  return msg;
+}
+const isOv=(s,exId,pid)=>!!(s.ov&&s.ov[exId]&&s.ov[exId][pid]);
+function swOf(s,exId,pid){s.sw=s.sw||{};const e=s.sw[exId]||(s.sw[exId]={});return e[pid]||(e[pid]=[])}
+function note(s,exId,pid,msg){s.msg=s.msg||{};(s.msg[exId]||(s.msg[exId]={}))[pid]=msg}
 
 /* ---------- plate math ---------- */
 // fewest plates (per side) that make x quarter-units from the pairs still available
@@ -166,10 +216,11 @@ function changeTxt(r,b){
   if(r.add.length)t.push('add '+f(r.add));
   return t.length?t.join(', ')+' per side':'no plate change';
 }
-function lifters(ex){return S.session.present.map(P).filter(Boolean).map(p=>({pid:p.id,name:p.name,w:wOf(p.id,ex.id)})).sort((a,b)=>b.w-a.w)}
-function rowsFor(ex){const l=lifters(ex);return ex.pl?plan(l,ex.bar):{rows:l.map(x=>({...x,pull:[],add:[],stack:[],actual:x.w})),moved:0}}
+function lifters(ex){return S.session.present.map(P).filter(Boolean).map(p=>({pid:p.id,name:p.name,w:ex.nw?0:wOf(p.id,ex.id)})).sort((a,b)=>b.w-a.w)}
+function rowsFor(ex){const l=lifters(ex);return ex.pl&&!ex.nw?plan(l,ex.bar):{rows:l.map(x=>({...x,pull:[],add:[],stack:[],actual:x.w})),moved:0}}
+const actualW=(ex,pid)=>ex.nw?0:(rowsFor(ex).rows.find(r=>r.pid===pid)||{actual:0}).actual;
 function tips(ex){
-  if(!ex.pl)return[];
+  if(!ex.pl||ex.nw)return[];
   const l=lifters(ex);if(l.length<2)return[];
   const base=plan(l,ex.bar).moved,min=Math.min(...S.settings.plates.map(p=>p[0]).filter(w=>w>0)),step=2*min,out=[];
   for(const p of l){
@@ -220,7 +271,9 @@ function vSession(){
   if(!s.ex.length)return `<h1>${esc(s.name)}</h1><div class="card empty">This workout has no exercises.<br><br><button class="btn ghost" data-act="finish">End workout</button></div>`;
   const ex=E(s.cur)||E(s.ex[0]);s.cur=ex.id;
   const sets=s.sets[ex.id]||(s.sets[ex.id]={});
-  const rows=rowsFor(ex).rows,cnt=r=>(sets[r.pid]||[]).length,bb=!!ex.pl;
+  const rows=rowsFor(ex).rows,cnt=r=>(sets[r.pid]||[]).length,bb=!!ex.pl&&!ex.nw;
+  const info=pid=>{if(ex.nw)return '';const o=ormOf(pid,ex.id),sg=suggest(ex,pid,s),m=((s.msg||{})[ex.id]||{})[pid];
+    return (o?`<div class="sm mut">Est. 1-rep max ${fmt(o)} ${unit()} · suggested ${fmt(sg)} ${unit()}${isOv(s,ex.id,pid)?' · set by hand':''}</div>`:'')+(m?`<div class="sm" style="color:var(--acc);margin-top:4px">${esc(m)}</div>`:'')};
   const min=Math.min(...rows.map(cnt)),up=rows.findIndex(r=>cnt(r)===min&&cnt(r)<ex.sets);
   let hi=U.sel?rows.findIndex(r=>r.pid===U.sel):up;if(hi<0)hi=up;
   const any=rows.some(r=>cnt(r)>0);
@@ -236,8 +289,9 @@ function vSession(){
     }
     hero=`<div class="hero">
       <div class="row"><div class="grow"><div class="tag">${hi===up?'Up now':'Viewing'}</div><div class="name">${esc(r.name)}</div></div>
-      <button class="big" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):'—'}<small>${unit()}</small></button></div>
+      ${ex.nw?'<div class="mut b">No weight</div>':`<button class="big" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):'—'}<small>${unit()}</small></button>`}</div>
       ${r.w&&r.actual!==r.w?`<div class="sm" style="color:#ffb84d">Closest to ${fmt(r.w)} with your plates</div>`:''}
+      ${info(r.pid)}
       ${bb?barSVG(r.stack,off)+`<div class="sm mut">Per side: ${r.stack.length?r.stack.map(fmt).join(' · '):'empty bar'}${off&&rows.length>1?` &nbsp;·&nbsp; outlined plates come off for ${esc(nx.name)}`:''}</div>`:''}
       ${act?`<div class="do">${act}</div>`:''}
       <div class="row" style="margin-top:12px"><div class="sets grow">${bubbles(r,ex,sets)}</div><span class="mut sm">${ex.sets} × ${rng(ex)}</span></div>
@@ -245,7 +299,8 @@ function vSession(){
   }
   let list='';
   rows.forEach((r,i)=>{
-    list+=`<div class="lift ${i===hi?'sel':''}" data-act="sel" data-pid="${r.pid}"><div class="row"><div class="grow b">${esc(r.name)}</div><button class="wt" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):'set'} <span class="mut sm">${r.w?unit():''}</span></button></div>
+    list+=`<div class="lift ${i===hi?'sel':''}" data-act="sel" data-pid="${r.pid}"><div class="row"><div class="grow b">${esc(r.name)}</div>${ex.nw?'':`<button class="wt" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):'set'} <span class="mut sm">${r.w?unit():''}</span></button>`}</div>
+      ${info(r.pid)}
       <div class="sets" style="margin-top:10px">${bubbles(r,ex,sets)}</div></div>`;
     if(bb&&rows.length>1){
       list+=`<div class="strip">${i<rows.length-1?'↓':'↺'} <span>${changeTxt(r,1)}${i<rows.length-1?'':' for '+esc(rows[0].name)}</span></div>`;
@@ -255,8 +310,8 @@ function vSession(){
   return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
   <div class="chips scroll">${chips}</div>${hero}
-  <h2>Rotation, heaviest first</h2>${list}${tp}
-  <p class="mut sm" style="text-align:center">Tap a circle to log a set at the target. Tap it again to enter the reps you actually did. Tap a weight to change it.</p>`;
+  <h2>${ex.nw?'Rotation':'Rotation, heaviest first'}</h2>${list}${tp}
+  <p class="mut sm" style="text-align:center">Tap a circle to log a set at the planned reps. Tap it again to enter the reps you actually did; the suggested weight adjusts from that. Tap a weight to set it by hand.</p>`;
 }
 function bubbles(r,ex,sets){
   const a=sets[r.pid]||[];let h='';
@@ -267,7 +322,9 @@ function bubbles(r,ex,sets){
 V.people=()=>`<h1>Crew</h1>
   ${S.people.map((p,i)=>`<div class="card"><div class="row" data-act="openP" data-id="${p.id}"><div class="grow b" style="font-size:18px">${esc(p.name)}</div><span class="mut">${U.open===p.id?'▾':'▸'}</span></div>
     ${U.open===p.id?`<div style="margin-top:12px"><label class="f">Name</label><input data-bind="people.${i}.name" value="${esc(p.name)}">
-      <h2 style="margin-left:0">Working weights (${unit()})</h2><div class="grid">${S.exercises.map(e=>`<div><label class="f">${esc(e.name)}</label><input inputmode="decimal" data-num data-bind="weights.${p.id}.${e.id}" value="${wOf(p.id,e.id)||''}" placeholder="—"></div>`).join('')}</div>
+      <h2 style="margin-left:0">Weights (${unit()})</h2><div class="row sm mut"><span class="grow">Exercise</span><span style="width:84px">Working</span><span style="width:84px">1-rep max</span></div>
+      ${S.exercises.filter(e=>!e.nw).map(e=>`<div class="row" style="margin-top:8px"><span class="grow sm">${esc(e.name)}</span><input style="width:84px" inputmode="decimal" data-num data-bind="weights.${p.id}.${e.id}" value="${wOf(p.id,e.id)||''}" placeholder="—"><input style="width:84px" inputmode="decimal" data-num data-bind="orm.${p.id}.${e.id}" value="${ormOf(p.id,e.id)||''}" placeholder="auto"></div>`).join('')}
+      <p class="mut sm">Leave 1-rep max empty and the app estimates it from the first set logged. Once it has one, it suggests the working weight at the start of each workout.</p>
       <button class="btn danger" data-act="delP" data-id="${p.id}" style="margin-top:8px">Remove ${esc(p.name)}</button></div>`:''}</div>`).join('')}
   <div class="card"><div class="row"><input id="newP" placeholder="Add a name" autocomplete="off"><button class="btn sm" data-act="addP">Add</button></div></div>`;
 V.workouts=()=>`<h1>Workouts</h1>
@@ -280,9 +337,9 @@ V.workouts=()=>`<h1>Workouts</h1>
     <div><label class="f">Reps from</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.reps" value="${e.reps}"></div>
     <div><label class="f">Reps to</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.top" value="${e.top||''}" placeholder="—"></div>
     <div><label class="f">Bar (${unit()})</label><input inputmode="decimal" data-num data-bind="exercises.${i}.bar" value="${fmt(e.bar)}"></div></div>
-    <div class="chips" style="margin-top:10px"><button class="chip ${e.pl?'on':''}" data-act="togPl" data-id="${e.id}">Plate math ${e.pl?'on':'off'}</button></div></div>`).join('')}
+    <div class="chips" style="margin-top:10px"><button class="chip ${e.pl?'on':''}" data-act="togPl" data-id="${e.id}">Plate math ${e.pl?'on':'off'}</button><button class="chip ${e.nw?'on':''}" data-act="togNw" data-id="${e.id}">No weight ${e.nw?'on':'off'}</button></div></div>`).join('')}
   <button class="btn ghost" data-act="addE">Add exercise</button>
-  <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works).</p>`;
+  <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works). Turn No weight on for bodyweight exercises; the app then tracks reps only.</p>`;
 function conflictCard(){
   if(U.conflict==null)return '';
   return `<div class="card"><b>Phone and sheet setups differ</b>
@@ -297,7 +354,7 @@ V.history=()=>`<h1>Log</h1>
   ${S.history.length?`<div class="grid" style="margin-bottom:10px"><button class="btn ghost" data-act="csv">Export spreadsheet</button><button class="btn ghost" data-act="share" data-id="${S.history[0].id}">Share latest</button></div>`:'<div class="card empty">Finished workouts show up here.</div>'}
   ${S.history.map(h=>{const by={};h.rows.forEach(r=>(by[r.exercise]=by[r.exercise]||[]).push(r));
     return `<div class="card"><div class="row"><div class="grow"><span class="b">${esc(h.name)}</span> <span class="mut sm">${h.date}</span></div><button class="btn sm ghost" data-act="share" data-id="${h.id}">Share</button><button class="x" data-act="delH" data-id="${h.id}">×</button></div>
-    ${Object.keys(by).map(k=>`<div style="margin-top:10px"><div class="tag">${esc(k)}</div>${by[k].map(r=>`<div class="row sm"><span class="grow">${esc(r.person)}</span><span class="mut">${fmt(r.weight)} ${r.unit}</span><span class="b" style="min-width:90px;text-align:right">${r.sets.join(' · ')}</span></div>`).join('')}</div>`).join('')}</div>`}).join('')}`;
+    ${Object.keys(by).map(k=>`<div style="margin-top:10px"><div class="tag">${esc(k)}</div>${by[k].map(r=>`<div class="row sm"><span class="grow">${esc(r.person)}</span><span class="mut">${r.weight?fmt(r.weight)+' '+r.unit:'no weight'}</span><span class="b" style="min-width:90px;text-align:right">${r.sets.join(' · ')}</span></div>`).join('')}</div>`).join('')}</div>`}).join('')}`;
 V.settings=()=>`<h1>Settings</h1>
   <h2>Units</h2><div class="chips">${['lb','kg'].map(u=>`<button class="chip ${unit()===u?'on':''}" data-act="unit" data-u="${u}">${u}</button>`).join('')}</div>
   <h2>Plates you have</h2><div class="card">
@@ -318,6 +375,7 @@ function render(){
   const sh=U.sheet;
   if(sh){const p=P(sh.pid),e=E(sh.exId),st=unit()==='kg'?[5,2.5]:[10,5];
     $('#ov').innerHTML=`<div class="ov" data-act="wClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)}</div><div class="name">${esc(p.name)}</div>
+      ${suggest(e,sh.pid,S.session)?`<div class="row" style="margin-top:8px"><div class="grow sm mut">Suggested ${fmt(suggest(e,sh.pid,S.session))} ${unit()}, from an estimated 1-rep max of ${fmt(ormOf(sh.pid,e.id))} ${unit()}</div><button class="btn sm ghost" data-act="wSug">Use it</button></div>`:''}
       <div class="adj"><button data-act="wAdj" data-d="${-st[0]}">−${st[0]}</button><button data-act="wAdj" data-d="${-st[1]}">−${st[1]}</button><button data-act="wAdj" data-d="${st[1]}">+${st[1]}</button><button data-act="wAdj" data-d="${st[0]}">+${st[0]}</button></div>
       <input id="wIn" inputmode="decimal" value="${sh.val||''}" placeholder="Weight in ${unit()}" style="font-size:28px;font-weight:800;text-align:center;padding:14px">
       <div style="height:12px"></div><button class="btn" data-act="wDone">Save weight</button></div></div>`;
@@ -338,32 +396,45 @@ const A={
   togP(d){const i=U.present.indexOf(d.id);i<0?U.present.push(d.id):U.present.splice(i,1);render()},
   start(){const w=S.workouts.find(x=>x.id===U.workout);if(!w)return;
     const pw=S.program&&S.program.weeks&&S.program.weeks.length?S.program.weeks[wk()-1]:null;
-    S.session={id:uid(),date:today(),name:(pw?'Wk '+wk()+' · ':'')+w.name,note:pw?pw.phase+' · '+pw.note:'',present:U.present.slice(),ex:w.ex.filter(E),cur:w.ex[0],sets:{}};U.sel=null;save();render()},
+    S.session={id:uid(),date:today(),name:(pw?'Wk '+wk()+' · ':'')+w.name,note:pw?pw.phase+' · '+pw.note:'',present:U.present.slice(),ex:w.ex.filter(E),cur:w.ex[0],sets:{},sw:{},ov:{},msg:{},
+      rir:effort(pw&&pw.note,w.name),k:pw&&/deload/i.test(pw.phase)?0.9:1,pct:pw&&+pw.pct||0};
+    // Start each lifter at the weight their estimated one-rep max suggests for this week.
+    const s=S.session;let changed=false;
+    for(const id of s.ex){const ex=E(id);for(const pid of s.present){const v=suggest(ex,pid,s);
+      if(v&&v!==wOf(pid,id)){(S.weights[pid]||(S.weights[pid]={}))[id]=v;changed=true}}}
+    U.sel=null;save(changed?1:0);render()},
   exSel(d){S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){U.sel=U.sel===d.pid?null:d.pid;render()},
   set(d){const s=S.session,ex=E(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
     if(j>a.length)return;
-    if(j===a.length){a.push(tapReps(ex));U.sel=null}
+    if(j===a.length){const w=actualW(ex,d.pid);a.push(tapReps(ex));swOf(s,ex.id,d.pid)[j]=w;U.sel=null;
+      note(s,ex.id,d.pid,learn(ex,d.pid,w,a[j],s,isOv(s,ex.id,d.pid)))}
     else U.reps={pid:d.pid,j,val:a[j]};
     save();render()},
   rAdj(d){U.reps.val=Math.max(0,(parseInt($('#rIn').value)||0)+ +d.d);render()},
   rClose(){U.reps=null;render()},
-  rDone(){const rp=U.reps;S.session.sets[S.session.cur][rp.pid][rp.j]=Math.max(0,parseInt($('#rIn').value)||0);U.reps=null;save();render()},
-  rClear(){const rp=U.reps;S.session.sets[S.session.cur][rp.pid].splice(rp.j,1);U.reps=null;save();render()},
+  rDone(){const rp=U.reps,s=S.session,ex=E(s.cur),r=Math.max(0,parseInt($('#rIn').value)||0),sw=swOf(s,ex.id,rp.pid);
+    s.sets[ex.id][rp.pid][rp.j]=r;if(sw[rp.j]==null)sw[rp.j]=actualW(ex,rp.pid);
+    note(s,ex.id,rp.pid,learn(ex,rp.pid,sw[rp.j],r,s,isOv(s,ex.id,rp.pid)));U.reps=null;save();render()},
+  rClear(){const rp=U.reps,s=S.session;s.sets[s.cur][rp.pid].splice(rp.j,1);swOf(s,s.cur,rp.pid).splice(rp.j,1);U.reps=null;save();render()},
   wEdit(d){U.sheet={pid:d.pid,exId:S.session.cur,val:wOf(d.pid,S.session.cur)};render()},
   wAdj(d){const v=parseFloat($('#wIn').value)||0;U.sheet.val=Math.max(0,v+ +d.d);render()},
   wClose(){U.sheet=null;render()},
-  wDone(){const sh=U.sheet;setW(sh.pid,sh.exId,parseFloat($('#wIn').value)||0);U.sheet=null;render()},
-  tip(d){setW(d.pid,S.session.cur,+d.w);render()},
+  wDone(){const sh=U.sheet;hand(sh.exId,sh.pid,true);setW(sh.pid,sh.exId,parseFloat($('#wIn').value)||0);U.sheet=null;render()},
+  wSug(){const sh=U.sheet;hand(sh.exId,sh.pid,false);setW(sh.pid,sh.exId,suggest(E(sh.exId),sh.pid,S.session));U.sheet=null;render()},
+  tip(d){hand(S.session.cur,d.pid,true);setW(d.pid,S.session.cur,+d.w);render()},
   finish(){const s=S.session,rows=[];
     for(const id of s.ex){const ex=E(id);if(!ex)continue;
-      for(const r of rowsFor(ex).rows){const st=(s.sets[id]||{})[r.pid]||[];
-        if(st.length)rows.push({id:s.id+'-'+id+'-'+r.pid,date:s.date,workout:s.name,person:r.name,exercise:ex.name,weight:r.actual,unit:unit(),sets:st})}}
+      for(const r of rowsFor(ex).rows){const st=(s.sets[id]||{})[r.pid]||[],sw=((s.sw||{})[id]||{})[r.pid]||[];let g=null,n=0;
+        // One row per weight used, so a mid-exercise weight change is recorded as lifted.
+        st.forEach((reps,j)=>{const w=sw[j]!=null?sw[j]:r.actual;
+          if(!g||g.weight!==w){g={id:s.id+'-'+id+'-'+r.pid+(n?'-'+(n+1):''),date:s.date,workout:s.name,person:r.name,exercise:ex.name,weight:w,unit:unit(),sets:[]};n++;rows.push(g)}
+          g.sets.push(reps)})}}
     if(!confirm(rows.length?'Finish and save this workout?':'Nothing is logged. End this workout?'))return;
     if(rows.length){S.history.unshift({id:s.id,date:s.date,name:s.name,rows});S.queue.push(...rows);S.tab='history'}
     S.session=null;U.sel=null;save();render();sync()},
   addP(){const n=$('#newP').value.trim();if(!n)return;const p={id:uid(),name:n};S.people.push(p);U.open=p.id;if(U.present)U.present.push(p.id);save(1);render()},
-  delP(d){if(!confirm('Remove this person and their weights?'))return;S.people=S.people.filter(p=>p.id!==d.id);delete S.weights[d.id];save(1);render()},
+  delP(d){if(!confirm('Remove this person and their weights?'))return;S.people=S.people.filter(p=>p.id!==d.id);delete S.weights[d.id];delete S.orm[d.id];save(1);render()},
   openP(d){U.open=U.open===d.id?null:d.id;render()},
   addW(){S.workouts.push({id:uid(),name:'New workout',ex:[]});save(1);render()},
   delW(d){if(!confirm('Delete this workout?'))return;S.workouts=S.workouts.filter(w=>w.id!==d.id);save(1);render()},
@@ -371,6 +442,7 @@ const A={
   addE(){S.exercises.push({id:uid(),name:'New exercise',bar:BAR[unit()],sets:3,reps:8,pl:true});save(1);render()},
   delE(d){if(!confirm('Delete this exercise?'))return;S.exercises=S.exercises.filter(e=>e.id!==d.id);S.workouts.forEach(w=>w.ex=w.ex.filter(x=>x!==d.id));save(1);render()},
   togPl(d){const e=E(d.id);e.pl=!e.pl;save(1);render()},
+  togNw(d){const e=E(d.id);e.nw=!e.nw;save(1);render()},
   week(d){S.settings.week=Math.min(S.program.weeks.length,Math.max(1,wk()+ +d.d));U.workout=null;save(1);render()},
   addPlate(){S.settings.plates.push([0,2]);save(1);render()},
   delPlate(d){S.settings.plates.splice(+d.i,1);save(1);render()},
@@ -397,6 +469,8 @@ const A={
   reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();U.conflict=null;useDefaultSheet();save();render();sync()}
 };
 function setW(pid,exId,w){(S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1)}
+// remember that a weight was set by hand this workout, so suggestions leave it alone
+function hand(exId,pid,on){const s=S.session;if(!s)return;s.ov=s.ov||{};(s.ov[exId]||(s.ov[exId]={}))[pid]=on}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t&&A[t.dataset.act])A[t.dataset.act](t.dataset,t)});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.bind)return;
   let v=t.value.trim();
@@ -406,25 +480,29 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.datase
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')A.addP()});
 
 /* ---------- Google Sheet sync ---------- */
-const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights});
-function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.settings.week=c.settings.week||1;S.program=c.program||null;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};migrate();U.present=null;U.workout=null}
+const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights,orm:S.orm||{}});
+function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.settings.week=c.settings.week||1;S.program=c.program||null;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};S.orm=c.orm||{};migrate();U.present=null;U.workout=null}
 // cfgBase is the last shared setup, serialized separately from editable state.
 function mergeWeights(base,local,remote){
   if(!base||!remote)return null;
-  const structure=({weights,...rest})=>JSON.stringify(rest);
+  const structure=({weights,orm,...rest})=>JSON.stringify(rest);
   if(structure(base)!==structure(local)||structure(base)!==structure(remote))return null;
   const keys=(...maps)=>new Set(maps.flatMap(m=>Object.keys(m||{})));
-  const merged=Object.create(null);
-  for(const pid of keys(base.weights,local.weights,remote.weights)){
-    const b=base.weights?.[pid],l=local.weights?.[pid],r=remote.weights?.[pid];
-    for(const id of keys(b,l,r)){
-      const old=b?.[id],left=l?.[id],right=r?.[id];
-      if(left!==old&&right!==old&&left!==right)return null;
-      const value=left===old?right:left;
-      if(value!==undefined)(merged[pid]??=Object.create(null))[id]=value;
+  // Weights and one-rep maxes are both keyed by lifter and exercise, and merge item by item.
+  const out={};
+  for(const key of['weights','orm']){
+    const merged=out[key]=Object.create(null);
+    for(const pid of keys(base[key],local[key],remote[key])){
+      const b=base[key]?.[pid],l=local[key]?.[pid],r=remote[key]?.[pid];
+      for(const id of keys(b,l,r)){
+        const old=b?.[id],left=l?.[id],right=r?.[id];
+        if(left!==old&&right!==old&&left!==right)return null;
+        const value=left===old?right:left;
+        if(value!==undefined)(merged[pid]??=Object.create(null))[id]=value;
+      }
     }
   }
-  return merged;
+  return out;
 }
 function rememberSetup(ts,snapshot){
   S.cfgTs=ts;S.cfgBase=snapshot;S.needInit=false;
@@ -490,12 +568,12 @@ async function sync(show,choice){
         U.sync='Add a crew member to sync setup.';return;
       }
       if(!choice&&!S.needInit&&r.ts!==S.cfgTs){
-        const weights=mergeWeights(S.cfgBase&&JSON.parse(S.cfgBase),cfg(),remote);
-        if(!weights)return conflict(r.ts);
+        const merged=mergeWeights(S.cfgBase&&JSON.parse(S.cfgBase),cfg(),remote);
+        if(!merged)return conflict(r.ts);
         // Finish uses current weights to build log rows. Do not change them mid-set.
         if(S.session){U.sync='Weight merge paused until the workout ends.';return}
         if(document.activeElement?.tagName==='INPUT'){U.sync='Weight merge paused while editing.';later();return}
-        S.weights=weights;
+        S.weights=merged.weights;S.orm=merged.orm;
         rememberSetup(r.ts,r.config);
         save();
         if(!S.cfgDirty)break;
