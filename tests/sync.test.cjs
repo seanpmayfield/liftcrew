@@ -592,15 +592,60 @@ test('rep timing stays continuous and returns to the same pose across the loop',
   }
 });
 
-test('the workout demo is only the animation and carries the set load for the 3D bar',()=>{
+test('the workout demo shows the animation with the bar picture, weight line and targets, and no controls',()=>{
   const {demoCard,demoLoad}=phone(()=>({}));
-  const ex={name:'DB Curl',pl:false};
-  const html=demoCard(ex,demoLoad(ex,{actual:35},2),'Demo');
-  assert.doesNotMatch(html,/<button|<input|data-act=|Hide red|Targets/);
+  const curl={name:'DB Curl',pl:false};
+  const html=demoCard(curl,demoLoad(curl,{actual:35},2),'Demo');
+  assert.match(html,/^<div class="demoStage" data-move="curl"/);
+  assert.doesNotMatch(html,/<button|<input|data-act=|Hide red|repTime|Show move/);
+  assert.match(html,/Demo · Set 2/);
+  assert.match(html,/<b>35 lb<\/b>/);
+  assert.match(html,/<b>Targets<\/b> Biceps/);
+  assert.doesNotMatch(html,/demoBar|demoPlates/);          // no plate math, so no bar picture or plate chips
   const load=JSON.parse(decodeURIComponent(html.match(/data-load="([^"]+)"/)[1]));
   assert.equal(load.actual,35);
   assert.equal(load.number,2);
+  const bench={name:'Bench Press',pl:true,bar:45};
+  const withBar=demoCard(bench,demoLoad(bench,{actual:185,stack:[45,25]},1),'Demo','<svg class="bar"></svg>');
+  const order=['demoStage','demoBar','demoLoad','muscleLegend'].map(c=>withBar.indexOf('class="'+c+'"'));
+  assert.deepEqual(order,[...order].sort((a,b)=>a-b));      // animation, bar picture, weight line, targets
+  assert.ok(order.every(n=>n>=0));
+  assert.match(withBar,/demoPlates.*>45<.*>25</);
   assert.equal(demoCard({name:'Unmatched move'}),'');
+});
+
+test('the bar picture moves up beside the animation, and stays in the lifter card when there is none',()=>{
+  const p=phone(()=>({}));
+  p.S.people=[{id:'a',name:'A'},{id:'b',name:'B'}];
+  p.S.exercises=[{id:'x',name:'Bench Press',bar:45,sets:3,reps:6,top:10,pl:true},{id:'y',name:'Zercher Carry',bar:45,sets:3,reps:6,top:10,pl:true}];
+  p.S.weights={a:{x:185,y:185},b:{x:135,y:135}};
+  p.S.session={id:'s',date:p.today(),name:'T',present:['a','b'],ex:['x','y'],cur:'x',sets:{},sw:{},ov:{},msg:{}};
+  let html=p.vSession();
+  assert.equal(html.match(/<svg class="bar"/g).length,1);
+  assert.ok(html.indexOf('class="demoBar"')>html.indexOf('class="demoStage"'));
+  assert.ok(html.indexOf('class="demoBar"')<html.indexOf('class="hero"'));
+  assert.ok(html.indexOf('<svg class="bar"')<html.indexOf('class="hero"'));
+  p.S.session.cur='y';                                       // no animation matches this name
+  html=p.vSession();
+  assert.equal(html.match(/<svg class="bar"/g).length,1);
+  assert.doesNotMatch(html,/demoStage|demoBar/);
+  assert.ok(html.indexOf('<svg class="bar"')>html.indexOf('class="hero"'));
+});
+
+test('a barbell move without plate math still shows plates close to its weight on the 3D bar',()=>{
+  const {demoLoad}=phone(()=>({}));
+  const rdl={name:'Machine Romanian Deadlift',pl:false};
+  let load=demoLoad(rdl,{actual:135},1);
+  assert.deepEqual([...load.stack],[45]);                    // 135 on a 45 lb bar
+  assert.equal(load.bar,null);                               // not presented as an exact stack
+  assert.equal(load.colors.length,1);
+  load=demoLoad(rdl,{actual:138},1);
+  assert.deepEqual([...load.stack],[45]);                    // rounds down to what plates can make
+  assert.deepEqual([...demoLoad(rdl,{actual:40},1).stack],[]);
+  assert.deepEqual([...demoLoad(rdl,{actual:0},1).stack],[]);
+  assert.deepEqual([...demoLoad({name:'DB Bench Press',pl:false},{actual:60},1).stack],[]);   // dumbbells
+  assert.deepEqual([...demoLoad({name:'Cable Fly',pl:false},{actual:40},1).stack],[]);        // not a bar
+  assert.deepEqual([...demoLoad({name:'Back Extension',nw:true},{actual:0},1).stack],[]);
 });
 
 test('calendar follows weekday names, explicit days, group boundaries and week filters',()=>{

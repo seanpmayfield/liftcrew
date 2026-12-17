@@ -74,8 +74,18 @@ svg.anim{display:block;height:212px;width:auto;max-width:100%;margin:auto;stroke
 .demoStage{background:radial-gradient(ellipse at 50% 65%,#242d38,#101419 83%);border-radius:13px;padding:5px 0}
 .previewMove{width:100%;border-radius:12px;background:var(--bg);color:var(--acc);font-size:12px;font-weight:700;padding:0 0 5px}
 .previewMove svg.anim{height:66px}
-.demoStage canvas{display:block;width:100%;height:clamp(170px,27vh,240px);touch-action:pan-y;cursor:grab}
-.demoStage{margin:0 0 12px;overflow:hidden}
+.demoStage canvas{display:block;width:100%;height:clamp(150px,23vh,205px);touch-action:pan-y;cursor:grab}
+.demoStage{margin:0 0 6px;overflow:hidden}
+.demoBar{padding:0 10%}
+.demoBar svg.bar{margin:0}
+.demoLoad{display:flex;align-items:center;flex-wrap:wrap;gap:8px;background:#141a21;border-radius:10px;padding:7px 12px;margin:4px 0;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.demoLoad .grow{overflow-wrap:anywhere}
+.demoLoad b{color:#e4efde;font-size:17px}
+.demoPlates{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:13px}
+.demoPlates span{border-left:4px solid;padding:2px 7px;background:#242f3b;color:#eef3f9;border-radius:4px}
+.muscleLegend{color:#f3f5f7;font-size:14px;line-height:1.4;padding:4px 6px 0;margin-bottom:12px}
+.muscleLegend b{color:#ff8386;margin-right:6px}
+.muscleLegend b:before{content:"";display:inline-block;background:#ef343d;width:9px;height:9px;border-radius:50%;margin-right:5px}
 .demoStage svg.anim{height:clamp(160px,25vh,220px)}
 .demoStage canvas:active{cursor:grabbing}
 .previewMove canvas{width:100%;height:66px;display:block}
@@ -1649,11 +1659,23 @@ $('#athleteModel').addEventListener('load',()=>{
   if(preview)motionPlayer.mount(preview,preview.dataset.key,true,true);
 });
 
-function demoCard(ex,load,name){
+// The lifter, set and weight for the demo, with the plates per side when the exercise uses plate math.
+function loadCaption(load,name){
+  if(!load)return '';
+  if(load.finished)return '<div class="demoLoad">All sets logged</div>';
+  const prefix=name?esc(name)+' · Set '+load.number:'Sample load';
+  const amount=load.unweighted?'No weight':load.actual?fmt(load.actual)+' '+load.unit:'Weight unset';
+  const plates=load.bar!=null?(load.stack.length?
+    '<span class="demoPlates">'+load.stack.map((w,i)=>`<span style="border-color:${load.colors[i]}">${fmt(w)}</span>`).join('')+'</span>':
+    '<span class="sm mut">'+(load.bar?'Empty bar':'No plates')+'</span>'):'';
+  return `<div class="demoLoad"><span class="grow">${prefix}</span>${plates}<b>${amount}</b></div>`;
+}
+function demoCard(ex,load,name,bar=''){
   const key=animKey(ex);
   if(!key)return '';
-  // Always visible during a workout. No controls: it loops and turns slowly by itself, and can be dragged to rotate.
-  return `<div class="demoStage" data-move="${key}" data-load="${encodeURIComponent(JSON.stringify(load||null))}">${animSVG(key,demoPlaying()?null:'b',load)}</div>`;
+  // Always visible during a workout, with no controls: it loops and turns slowly by itself, and can be dragged to rotate.
+  // The bar picture, the weight line and the target muscles sit directly under it so they are on screen together.
+  return `<div class="demoStage" data-move="${key}" data-load="${encodeURIComponent(JSON.stringify(load||null))}">${animSVG(key,demoPlaying()?null:'b',load)}</div>${bar?`<div class="demoBar">${bar}</div>`:''}${loadCaption(load,name)}<div class="muscleLegend"><b>Targets</b> ${targetText(key)}</div>`;
 }
 
 /* ---------- views ---------- */
@@ -1680,22 +1702,34 @@ function vStart(){
   <div style="height:22px"></div>
   <button class="btn" data-act="start" ${U.workout&&U.present.length?'':'disabled'}>Start workout</button>`;
 }
+// Plates per side that come closest to a weight on a standard bar. Only for drawing the 3D bar on
+// exercises without plate math; the workout card and the log never use it.
+function picturePlates(weight){
+  const av=inv([]);
+  for(let x=Math.round(Math.max(0,weight-BAR[unit()])*Q/2);x>0;x--){
+    const found=solve(x,av);
+    if(found)return found.map(i=>av[i][0]/Q);
+  }
+  return [];
+}
 // Capture the same achievable load and inner-to-outer order used by the workout card.
 function demoLoad(ex,row,number){
   const plates=S.settings.plates.map(p=>p[0]).sort((a,b)=>b-a);
   const plated=!!ex.pl&&!ex.nw;
-  const stack=plated?row.stack.slice():[];
   const key=animKey(ex);
   const dumbbells=!plated&&/\bdb\b|dumbbell/i.test(ex.name)&&['bench','incline','ohp','hinge','barrow','deadlift'].includes(key);
+  // With plate math off there is no exact stack, so a barbell move still shows plates close to the weight.
+  const pictured=!plated&&!ex.nw&&!dumbbells&&ANIM[key]?.eq==='bar'&&row.actual>0;
+  const stack=plated?row.stack.slice():pictured?picturePlates(row.actual):[];
   const curlBar=key==='curl'&&(plated||/barbell/i.test(ex.name));
   return {dumbbells,curlBar,actual:ex.nw?0:row.actual,unit:unit(),stack,bar:plated?ex.bar:null,unweighted:!!ex.nw,
     colors:stack.map(w=>COL[Math.max(0,plates.indexOf(w))%COL.length]),number};
 }
-function sessionDemo(ex,rows,hi,sets){
+function sessionDemo(ex,rows,hi,sets,bar=''){
   const session=S.session;
   const edit=U.reps;
   const row=edit?rows.find(r=>r.pid===edit.pid):rows[hi];
-  if(!row)return demoCard(ex,{actual:0,stack:[],colors:[],finished:true,unweighted:true});
+  if(!row)return demoCard(ex,{actual:0,stack:[],colors:[],finished:true,unweighted:true},'',bar);
   const logged=sets[row.pid]?.length||0;
   const index=edit?edit.j:logged>=ex.sets?logged-1:logged;
   const saved=session.loads?.[ex.id]?.[row.pid]?.[index];
@@ -1705,7 +1739,7 @@ function sessionDemo(ex,rows,hi,sets){
     const w=session.sw?.[ex.id]?.[row.pid]?.[index];
     if(w!=null&&w!==load.actual){load.actual=w;load.stack=[];load.bar=null;load.colors=[]}
   }
-  return demoCard(ex,{...load,model:P(row.pid)?.model==='female'?'female':'male'},row.name);
+  return demoCard(ex,{...load,model:P(row.pid)?.model==='female'?'female':'male'},row.name,bar);
 }
 function rememberLoad(s,ex,pid,index){
   const row=rowsFor(ex).rows.find(r=>r.pid===pid);
@@ -1727,7 +1761,8 @@ function vSession(){
   const any=rows.some(r=>cnt(r)>0);
   const chips=s.ex.map(id=>{const e=E(id),st=s.sets[id]||{},done=s.present.every(p=>(st[p]||[]).length>=e.sets);
     return `<button class="chip ${id===ex.id?'on':''} ${done?'done':''}" data-act="exSel" data-id="${id}">${esc(e.name)}</button>`}).join('');
-  let hero;
+  // When the exercise has an animation, the bar picture is drawn with it instead of inside the lifter's card.
+  const withDemo=!!animKey(ex);let hero,barPic='';
   if(hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">All sets logged for ${esc(ex.name)}</div><div class="mut sm" style="margin-top:6px">Pick the next exercise above, or finish the workout below.</div></div>`;
   else{
     const r=rows[hi],n=rows.length,nx=rows[(hi+1)%n],off=r.pull.length;let act='';
@@ -1735,10 +1770,11 @@ function vSession(){
       if(!any&&hi===0)act=`Load ${plateList(r.stack)} per side`;
       else if(n>1){act=changeTxt(rows[(hi-1+n)%n]);act=act[0].toUpperCase()+act.slice(1)}
     }
+    if(bb)barPic=barSVG(r.stack,off,rows,r.pid,ex.id);
     hero=`<div class="hero">
       <div class="row"><div class="grow"><div class="tag">${hi===up?'Up now':'Viewing'}</div><div class="name">${esc(r.name)}</div></div>
       ${ex.nw?'<div class="mut b">No weight</div>':`<button class="big" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):'—'}<small>${unit()}</small></button>`}</div>
-      ${bb?barSVG(r.stack,off,rows,r.pid,ex.id)+`<div class="sm mut">Per side: ${r.stack.length?r.stack.map(fmt).join(' · '):'empty bar'}${off&&rows.length>1?` &nbsp;·&nbsp; outlined plates come off for ${esc(nx.name)}`:''}</div>`:''}
+      ${bb?(withDemo?'':barPic)+`<div class="sm mut">Per side: ${r.stack.length?r.stack.map(fmt).join(' · '):'empty bar'}${off&&rows.length>1?` &nbsp;·&nbsp; outlined plates come off for ${esc(nx.name)}`:''}</div>`:''}
       ${r.w&&r.actual!==r.w?`<div class="sm" style="color:#ffb84d">Closest to ${fmt(r.w)} with your plates</div>`:''}
       ${info(r.pid)}
       ${act?`<div class="do">${act}</div>`:''}
@@ -1758,7 +1794,7 @@ function vSession(){
   return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
   <div class="chips scroll">${chips}</div>
-  ${sessionDemo(ex,rows,hi,sets)}
+  ${sessionDemo(ex,rows,hi,sets,barPic)}
   ${hero}
   <h2>${ex.nw?'Rotation':'Rotation, heaviest first'}</h2>${list}${tp}
   <p class="mut sm" style="text-align:center">Tap a circle to log a set at the planned reps. Tap it again to enter the reps you actually did; the suggested weight adjusts from that. Tap a weight to set it by hand.</p>`;
