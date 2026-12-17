@@ -3,7 +3,7 @@
 A phone app (a web page you add to the iPhone home screen) for planning barbell loads when several people share a bar.
 
 - Lifters are ordered heaviest first.
-- Plates are loaded so the lighter lifter's plates sit on the inside. Between lifters you only pull or add the outer plates.
+- Plates are loaded so the lighter lifter's plates sit on the inside. Between lifters you only pull or add the outer plates. The loading view shows one side of the bar, with the sleeve end on the right. White outlines mark the plates to remove for the next lifter.
 - Reps are logged per set and saved on the phone. If a Google Sheet is connected, finished workouts are sent there when there is signal.
 
 ## Files

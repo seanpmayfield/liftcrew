@@ -313,13 +313,70 @@ function plateList(a){
   return[...m].map(([w,n])=>fmt(w)+(n>1?' ×'+n:'')).join(' + ');
 }
 function barSVG(stack,hl){
-  const ws=S.settings.plates.map(p=>p[0]).sort((a,b)=>b-a),max=ws[0]||45;let x=74,parts='';
-  stack.forEach((w,i)=>{
-    const h=44+86*Math.sqrt(w/max),wd=13+13*(w/max),col=COL[Math.max(0,ws.indexOf(w))%COL.length],out=i>=stack.length-hl;
-    parts+=`<rect x="${x}" y="${80-h/2}" width="${wd}" height="${h}" rx="4" fill="${col}" ${out?'stroke="#fff" stroke-width="2.5"':''}/><text transform="translate(${x+wd/2+3.5},80) rotate(-90)" text-anchor="middle" font-size="10" font-weight="700" fill="#0d0f12">${fmt(w)}</text>`;
-    x+=wd+3;
-  });
-  return `<svg viewBox="0 0 340 160" class="bar"><rect x="0" y="74" width="60" height="12" rx="2" fill="#5b6472"/><rect x="58" y="62" width="14" height="36" rx="3" fill="#8b93a1"/><rect x="72" y="71" width="${Math.min(266,Math.max(x-72+34,150))}" height="18" rx="3" fill="#aab1bd"/>${parts}</svg>`;
+  // A single sleeve, viewed from its free end. Draw inside to outside so
+  // smaller plates reveal the larger faces behind them.
+  const ws=S.settings.plates.map(p=>p[0]).sort((a,b)=>b-a);
+  const max=Math.max(ws[0]||45,...stack),depth=.48;
+  const widths=stack.map(w=>17+14*Math.sqrt(w/max));
+  const total=widths.reduce((a,b)=>a+b,0);
+  const length=Math.max(340,126+total+78),tip=length-19;
+  let x=Math.max(74,152-total*.48);
+  const metal=(start,end,r)=>`<g>
+    <ellipse cx="${start}" rx="${r*depth}" ry="${r}" fill="url(#steel)"/>
+    <rect x="${start}" y="${-r}" width="${end-start}" height="${2*r}" fill="url(#steel)"/>
+    <ellipse cx="${end}" rx="${r*depth}" ry="${r}" fill="url(#end)" stroke="#c2cbd2" stroke-width=".65"/>
+  </g>`;
+  const parts=stack.map((w,i)=>{
+    const r=24+43*Math.sqrt(w/max),a=r*depth,b=widths[i];
+    const color=COL[Math.max(0,ws.indexOf(w))%COL.length],off=i>=stack.length-hl;
+    const label=fmt(w),size=Math.min(15,1.4*r/label.length);
+    x+=b;
+    return `<g transform="translate(${x} 0)" data-weight="${label}">
+      <path d="M0 ${-r}h-${b}a${a} ${r} 0 0 0 0 ${2*r}H0Z" fill="${color}"/>
+      <path d="M0 ${-r}h-${b}a${a} ${r} 0 0 0 0 ${2*r}H0Z" fill="url(#tread)" stroke="${off?'#fff':'#080b12'}" stroke-width="${off?2.3:1.4}"/>
+      <text transform="translate(${-a-b*.48+4} 0) rotate(-90)" text-anchor="middle" font-size="${size}" font-weight="900" fill="#0b1017">${label}</text>
+      <g transform="scale(${depth} 1)" stroke-width="2">
+        <circle r="${r}" fill="url(#rubber)" stroke="${off?'#fff':'#090d15'}" stroke-width="${off?3.4:2}"/>
+        <circle r="${r-3}" fill="none" stroke="${color}"/>
+        <circle r="${r*.84}" fill="url(#face)" stroke="#070b12"/>
+        <circle r="${r*.82}" fill="none" stroke="#778290" opacity=".45"/>
+        <circle r="${r*.48}" fill="url(#rubber)" stroke="#0d1016"/>
+        <circle r="17" fill="url(#end)" stroke="#0c1016"/>
+        <circle r="13" fill="#070a11" stroke="#bac1c9" stroke-width="1"/>
+        <g text-anchor="middle" fill="#edf2f5" font-weight="800" font-size="${Math.min(r*.24,1.05*r/label.length)}">
+          <text y="${-r*.566}">${label}</text>
+          <text y="${r*.73}" font-size="${r*.17}" letter-spacing="1">${unit().toUpperCase()}</text>
+        </g>
+      </g>
+    </g>`;
+  }).join('');
+  const description=stack.length?stack.map(fmt).join(', ')+' '+unit()+' per side, inside to outside':'Empty sleeve';
+  return `<svg class="bar" viewBox="0 -78 ${length} 156" role="img" aria-label="${esc(description)}">
+    <defs>
+      <linearGradient id="steel" x2="0" y2="1">
+        <stop stop-color="#546173"/><stop offset=".16" stop-color="#c7ced7"/><stop offset=".27" stop-color="#ffffff"/>
+        <stop offset=".46" stop-color="#969fa9"/><stop offset=".66" stop-color="#404958"/><stop offset=".85" stop-color="#697689"/><stop offset="1" stop-color="#b9c0c9"/>
+      </linearGradient>
+      <linearGradient id="end" x2=".8" y2="1"><stop stop-color="#f4f8fc"/><stop offset=".49" stop-color="#667283"/><stop offset="1" stop-color="#c5ccd4"/></linearGradient>
+      <linearGradient id="tread" x2="0" y2="1">
+        <stop stop-color="#000" stop-opacity=".45"/><stop offset=".12" stop-color="#fff" stop-opacity=".4"/>
+        <stop offset=".36" stop-color="#fff" stop-opacity=".05"/><stop offset=".63" stop-color="#000" stop-opacity=".15"/>
+        <stop offset=".91" stop-color="#000" stop-opacity=".73"/><stop offset="1" stop-color="#000" stop-opacity=".38"/>
+      </linearGradient>
+      <linearGradient id="rubber" x2=".4" y2="1"><stop stop-color="#535e69"/><stop offset=".31" stop-color="#222934"/><stop offset=".84" stop-color="#080b10"/><stop offset="1" stop-color="#222835"/></linearGradient>
+      <linearGradient id="face" x2=".7" y2="1"><stop stop-color="#131821"/><stop offset=".55" stop-color="#363f4b"/><stop offset="1" stop-color="#141a22"/></linearGradient>
+      <pattern id="knurl" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 0L4 4M4 0L0 4" stroke="#141d2b" stroke-width=".55"/></pattern>
+    </defs>
+    ${metal(-4,x-total-15,6.2)}
+    <rect y="-6" width="${x-total-40}" height="12" fill="url(#knurl)" opacity=".68"/>
+    ${metal(x-total-16,x-total,18)}
+    ${parts}
+    ${metal(x,tip,10.5)}
+    <path d="M${tip-5} -10.5a5 10.5 0 0 1 0 21" fill="none" stroke="#202736" stroke-width="1.2"/>
+    <path d="M${tip-7} -10.5a5 10.5 0 0 1 0 21" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".6"/>
+    <ellipse cx="${tip+.4}" rx="3.4" ry="7.5" fill="#27303b" stroke="#e5ecf1" stroke-width=".6"/>
+    <ellipse cx="${tip+.6}" rx="1.3" ry="2.8" fill="#99a2ac"/>
+  </svg>`;
 }
 
 
@@ -728,7 +785,9 @@ function rig(key,t,load){
  const bellRadius=load?Math.min(1.31,.34+.47*Math.sqrt(load.actual/(kg?12:25))):.76;
  function sleeve(center,sign,inner){
    const side=x=>off(center,x*sign,0,0);
+   tube(side(inner-.21),side(inner),.34,9);
    tube(side(inner-.12),side(inner+2.93),.235,9);
+   tube(side(inner+2.93),side(inner+2.96),.184,8);
    const gap=Math.min(.045,.35/plates.length);
    const thickness=plates.map(w=>.08+.17*radius(w));
    const fit=Math.min(1,2.34/thickness.reduce((sum,v)=>sum+v,0));
@@ -738,12 +797,7 @@ function rig(key,t,load){
      gear.push([side(x),side(stop),radius(w),8,1,load?.colors?.[i]||'#9aa4ad']);
      x=stop+gap;
    });
-   if(plates.length){
-     const rim=radius(plates[plates.length-1]);
-     tube(side(x-gap),side(x-gap+.016),rim*.89,4);
-     tube(side(x-gap+.016),side(x-gap+.03),rim*.83,8);
-     tube(side(x),side(x+.13),.37,9);
-   }
+   if(plates.length)tube(side(x-gap),side(x+.096),.32,9);
  }
  const wave=Math.sin(pi*t),m=(a,b)=>a+(b-a)*t;
  const bones=[],gear=[],legs=[],arms=[];
@@ -930,8 +984,8 @@ function rig(key,t,load){
      tube(sub(hand,mul(axis,1.45)),add(hand,mul(axis,1.45)),.14,9);
      for(const j of [-1,1]){
        const end=add(hand,mul(axis,j));
-       tube(sub(end,mul(axis,.33)),add(end,mul(axis,.33)),bellRadius,8);
-       tube(add(end,mul(axis,j*.32)),add(end,mul(axis,j*.36)),bellRadius*.64,9);
+       gear.push([sub(end,mul(axis,.33)),add(end,mul(axis,.33)),bellRadius,8,1,null]);
+       tube(add(end,mul(axis,j*.32)),add(end,mul(axis,j*.36)),bellRadius*.235,9);
      }
    }
  }
@@ -1140,7 +1194,7 @@ function create(canvas){
    }
    if(rest.w<.5 && color.b>.6 && color.r<.75){
      // Soft studio reflections on the metal sleeve and collars.
-     albedo*=.75+.55*pow(max(0.,1.-abs(N.y-.33)),9.)+.38*pow(max(0.,1.-abs(N.y+.54)),13.);
+     albedo*=.69+.91*pow(max(0.,1.-abs(N.y-.33)),9.)+.54*pow(max(0.,1.-abs(N.y+.54)),13.);
    }
    vec3 col=albedo*tint+vec3(.068,.083,.10)*rim+vec3(.087)*daylight*pow(max(0.,dot(N,normalize(L+vec3(0,0,1)))),24.);
    if(rest.w>.5 && rest.y>7.21){
@@ -1261,15 +1315,42 @@ function create(canvas){
    const i=nv++*9;data.set(p,i);data[i+3]=data[i+4]=data[i+5]=0;data.set(palette[c],i+6);
  }
  function tri(i,j,k){indices[ni++]=i;indices[ni++]=j;indices[ni++]=k}
- function tube(a,b,r,c,r2,band){
+ // Revolve a recessed face, raised lip, beveled rubber tread and steel hub.
+ // Each row is an axial fraction, a radius fraction and a material index.
+ const profile=[[0,.18,9],[.07,.32,8],[.07,.8,8],[0,.85,4],[0,.94,8],
+   [.14,1,8],[.24,1,12],[.76,1,12],[.86,1,8],[1,.94,8],
+   [1,.86,4],[.91,.81,8],[.91,.38,8],[1,.33,4],[1,.25,9],[.96,.18,9]];
+ function disk([a,b,r,,,band]){
+   const dir=sub(b,a),axis=unit(dir),[u,,v]=basis(axis,Math.abs(axis[0])>.9?Y:X);
+   palette[12]=band?[1,3,5].map(i=>parseInt(band.slice(i,i+2),16)/255):palette[8];
+   const start=nv,N=plateSegments;
+   for(let i=0;i<N;i++){
+     const angle=2*pi*i/N,d=add(mul(u,r*Math.cos(angle)),mul(v,r*Math.sin(angle)));
+     for(const [t,rad,material] of profile){
+       vertex(add(add(a,mul(dir,t)),mul(d,rad)),material);
+     }
+   }
+   for(let i=0;i<N;i++){
+     const x=start+i*profile.length,y=start+(i+1)%N*profile.length;
+     for(let j=0;j<profile.length-1;j++){
+       tri(x+j,x+j+1,y+j);tri(y+j,x+j+1,y+j+1);
+     }
+     // Close each side around the shaft.
+     if(i>0&&i<N-1){
+       const last=profile.length-1;
+       tri(start,x,y);tri(start+last,y+last,x+last);
+     }
+   }
+ }
+
+ function tube(a,b,r,c,r2){
    const dir=unit(sub(b,a)),flat=r2===0;
    const [u,,v]=basis(dir,Math.abs(dir[0])>.9?Y:X);
-   const N=flat?4:band?plateSegments:r>1?80:r>.44?48:24,start=nv;
-   if(band)palette[12]=[1,3,5].map(i=>parseInt(band.slice(i,i+2),16)/255*.83);
+   const N=flat?4:r>1?80:r>.44?48:24,start=nv;
    for(let i=0;i<N;i++){
      const w=2*pi*i/N;
      const d=flat?add(mul(u,i===0||i===3?r:-r),mul(v,i<2 ? .39 : -.39)):add(mul(u,r*Math.cos(w)),mul(v,r*Math.sin(w)));
-     vertex(add(a,d),band?12:c);vertex(add(b,d),band?12:c);
+     vertex(add(a,d),c);vertex(add(b,d),c);
    }
    // Separate end caps from the curved side so the rims shade cleanly.
    const caps=nv;
@@ -1392,24 +1473,27 @@ function create(canvas){
      const axis=key==='lateral'||key==='prow'?Z:X;
      arms.forEach((arm,i)=>grip(arm,axis,i?1:-1,key==='curl'));
    }
-   const disks=gear.filter(item=>item[5]);
-   for(const item of gear)if(!item[5])tube(...item);
-   plateSegments=disks.length?Math.min(80,Math.floor((65536-nv)/(4*disks.length))):0;
+   // A sixth field identifies a disk: plate color or null for a dumbbell.
+   const disks=gear.filter(item=>item.length===6);
+   for(const item of gear)if(item.length===5)tube(...item);
+   // Budget both 16-bit vertices and the dynamic portion of the index buffer.
+   const capacity=Math.min(Math.floor((65536-nv)/profile.length),Math.floor((indices.length-ni)/(6*profile.length)));
+   plateSegments=disks.length?Math.min(64,Math.floor(capacity/disks.length)):0;
    const hardwareVertices=nv,hardwareIndices=ni;
    let firstPass=true;
    plateSegments=Math.max(12,plateSegments);
    for(const item of disks){
-     if(nv+4*plateSegments>65536){
+     if(nv+profile.length*plateSegments>65536||ni+6*profile.length*plateSegments>indices.length){
        // Very large custom inventories use additional draws.
        flushGeometry();
        nv=hardwareVertices;ni=hardwareIndices;
      }
-     tube(...item);
+     disk(item);
    }
    flushGeometry();
    function flushGeometry(){
      // Recompute smooth normals after skinning, including flexed joints.
-     for(let i=0;i<ni;i+=3){
+     for(let i=firstPass?0:hardwareIndices;i<ni;i+=3){
        const a=indices[i]*9,b=indices[i+1]*9,c=indices[i+2]*9;
        const x=data[b]-data[a],y=data[b+1]-data[a+1],z=data[b+2]-data[a+2],u=data[c]-data[a],v=data[c+1]-data[a+1],w=data[c+2]-data[a+2];
        const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
