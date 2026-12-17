@@ -402,12 +402,34 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.datase
   let v=t.value.trim();
   if('num' in t.dataset){v=Math.max(0,parseFloat(v)||0);if('int' in t.dataset)v=Math.round(v)}
   const k=t.dataset.bind.split('.');let o=S;for(let i=0;i<k.length-1;i++)o=o[k[i]]||(o[k[i]]={});o[k[k.length-1]]=v;
-  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;U.conflict=null;U.sync='';save();sync(true)}else save(1)});
+  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.conflict=null;U.sync='';save();sync(true)}else save(1)});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')A.addP()});
 
 /* ---------- Google Sheet sync ---------- */
 const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights});
 function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.settings.week=c.settings.week||1;S.program=c.program||null;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};migrate();U.present=null;U.workout=null}
+// cfgBase is the last shared setup, serialized separately from editable state.
+function mergeWeights(base,local,remote){
+  if(!base||!remote)return null;
+  const structure=({weights,...rest})=>JSON.stringify(rest);
+  if(structure(base)!==structure(local)||structure(base)!==structure(remote))return null;
+  const keys=(...maps)=>new Set(maps.flatMap(m=>Object.keys(m||{})));
+  const merged=Object.create(null);
+  for(const pid of keys(base.weights,local.weights,remote.weights)){
+    const b=base.weights?.[pid],l=local.weights?.[pid],r=remote.weights?.[pid];
+    for(const id of keys(b,l,r)){
+      const old=b?.[id],left=l?.[id],right=r?.[id];
+      if(left!==old&&right!==old&&left!==right)return null;
+      const value=left===old?right:left;
+      if(value!==undefined)(merged[pid]??=Object.create(null))[id]=value;
+    }
+  }
+  return merged;
+}
+function rememberSetup(ts,snapshot){
+  S.cfgTs=ts;S.cfgBase=snapshot;S.needInit=false;
+  S.cfgDirty=JSON.stringify(cfg())!==snapshot;
+}
 async function call(body){
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),25000);
   try{const r=await fetch(S.settings.syncUrl,body?{method:'POST',body:JSON.stringify(body),signal:ac.signal}:{signal:ac.signal});
@@ -425,43 +447,71 @@ async function sync(show,choice){
   const conflict=ts=>{U.conflict=ts;U.sync='Setup conflict. Choose which copy to keep.'};
   if(show){U.sync='Syncing…';soft()}
   try{
-    const r=await call();
+    let r=await call();
     if(!current())return;
-    if(r.version!==2){U.sync='Update the Google Apps Script deployment to resume sync. Changes are saved on this phone.';return}
-    if(S.queue.length){
-      const batch=S.queue.slice();
-      await call({action:'logV2',rows:batch});
+    const legacy=r.version!==2;
+    const batch=S.queue.filter(row=>!legacy||row.sets.length<=8);
+    if(batch.length){
+      await call({action:legacy?'log':'logV2',rows:batch});
       if(!current())return;
       const sent=new Set(batch.map(row=>row.id));
       S.queue=S.queue.filter(row=>!sent.has(row.id));
       save();
     }
-    const remote=r.config?JSON.parse(r.config):null;
-    const populated=remote?.people?.length;
-    const local=cfg(),snapshot=JSON.stringify(local);
-    if(choice&&(r.ts!==choice.ts||snapshot!==before||S.session))return conflict(r.ts);
-    const download=choice ? !choice.phone : S.needInit || (!S.cfgDirty&&r.ts>S.cfgTs);
-    if(populated&&snapshot===JSON.stringify(remote)){
-      // A previous write may have succeeded even if its response was lost.
-      S.cfgTs=r.ts;S.cfgDirty=false;S.needInit=false;
-    }else if(download&&populated){
-      if(snapshot!==before||(!choice&&S.cfgDirty)){S.needInit=false;S.cfgDirty=true;return conflict(r.ts)}
-      if(S.session){U.sync='Setup download paused until the workout ends.';return}
-      if(document.activeElement?.tagName==='INPUT'){U.sync='Setup download paused while editing.';later();return}
-      applyCfg(remote);S.cfgTs=r.ts;S.needInit=false;S.cfgDirty=false;
-    }else if(S.cfgDirty||S.needInit){
+    if(legacy){
+      U.sync='Update the Google Apps Script deployment to sync setup and rows longer than eight sets.';
+      return;
+    }
+    // Retry one concurrent write using the newer copy returned under the lock.
+    for(let attempt=0;attempt<2;attempt++){
+      const remote=r.config?JSON.parse(r.config):null;
+      const populated=remote?.people?.length;
+      if(choice&&!choice.phone&&!populated){
+        U.sync='The sheet has no crew. This phone’s setup was kept.';
+        return;
+      }
+      const snapshot=JSON.stringify(cfg());
+      if(choice&&(r.ts!==choice.ts||snapshot!==before||S.session))return conflict(r.ts);
+      if(populated&&snapshot===JSON.stringify(remote)){
+        rememberSetup(r.ts,snapshot);
+        break;
+      }
+      const download=choice ? !choice.phone : S.needInit || (!S.cfgDirty&&r.ts>S.cfgTs);
+      if(download&&populated){
+        if(snapshot!==before||(!choice&&S.cfgDirty)){S.needInit=false;S.cfgDirty=true;return conflict(r.ts)}
+        if(S.session){U.sync='Setup download paused until the workout ends.';return}
+        if(document.activeElement?.tagName==='INPUT'){U.sync='Setup download paused while editing.';later();return}
+        applyCfg(remote);rememberSetup(r.ts,JSON.stringify(cfg()));
+        break;
+      }
+      if(!S.cfgDirty&&!S.needInit)break;
       if(!S.people.length){
         if(populated)return conflict(r.ts);
         U.sync='Add a crew member to sync setup.';return;
       }
-      if(!choice&&!S.needInit&&r.ts!==S.cfgTs)return conflict(r.ts);
-      // Preserve edits if the first upload succeeds but the response is lost.
+      if(!choice&&!S.needInit&&r.ts!==S.cfgTs){
+        const weights=mergeWeights(S.cfgBase&&JSON.parse(S.cfgBase),cfg(),remote);
+        if(!weights)return conflict(r.ts);
+        // Finish uses current weights to build log rows. Do not change them mid-set.
+        if(S.session){U.sync='Weight merge paused until the workout ends.';return}
+        if(document.activeElement?.tagName==='INPUT'){U.sync='Weight merge paused while editing.';later();return}
+        S.weights=weights;
+        rememberSetup(r.ts,r.config);
+        save();
+        if(!S.cfgDirty)break;
+      }
       if(S.needInit){S.cfgTs=r.ts;S.needInit=false;S.cfgDirty=true;save()}
-      const result=await call({action:'configV2',baseTs:r.ts,config:local});
+      const sentSetup=JSON.stringify(cfg());
+      const result=await call({action:'configV2',baseTs:r.ts,config:cfg()});
       if(!current())return;
-      if(result.conflict){S.needInit=false;S.cfgDirty=true;return conflict(result.ts)}
-      S.cfgTs=result.ts;S.needInit=false;S.cfgDirty=JSON.stringify(cfg())!==snapshot;
+      if(result.conflict){
+        if(choice||attempt||!result.config)return conflict(result.ts);
+        r=result;
+        continue;
+      }
+      rememberSetup(result.ts,sentSetup);
       if(S.cfgDirty)later();
+      break;
     }
     U.conflict=null;
     U.sync='Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});

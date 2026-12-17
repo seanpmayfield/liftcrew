@@ -86,6 +86,8 @@ Rules worth keeping:
 
 - POST bodies are sent without a Content-Type header, so they go as `text/plain`. That keeps them "simple" requests with no CORS preflight, which Apps Script cannot answer. Do not add a JSON content type.
 - The sheet assigns increasing revisions in `ts`. Under one script lock, check the phone's `baseTs` against the stored revision before saving. Reject empty crews and unversioned config writes. Expand Log columns for all sets in a batch.
+- A legacy script accepts `log` for rows up to eight sets. Retain longer rows and setup edits until the deployment supports version 2.
+- `S.cfgBase` is a local JSON snapshot at `S.cfgTs`. Compare it with both copies before combining independent weight edits per person and exercise. Preserve manual resolution for missing baselines, structural changes or different edits to one weight. Defer weight merges during a session because Finish uses current weights.
 - First contact adopts a populated sheet unless local setup edits need resolution. Keep conflicting edits on the phone until the user explicitly picks a copy. Check the revision again on resolution. Keep syncing log rows while setup conflicts are pending. Wait until the session ends before replacing local setup.
 - Sync runs on load, on coming back online, when the app returns to the foreground, a few seconds after a setup change, and every minute while anything is pending.
 - `soft()` re-renders after a sync only when no input has focus.
