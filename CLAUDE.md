@@ -13,6 +13,7 @@ A phone web app for a small group sharing one barbell. It orders lifters heavies
 | File | Purpose |
 | --- | --- |
 | `index.html` | The entire app: markup, CSS and JavaScript in one file. No build step, no dependencies. |
+| `athlete-model.js` | The 3D athlete mesh, skin colours and second-body offsets (about 2.2 MB), as `window.ATHLETE_MODEL`. Loaded with `defer` after the app starts and cached by `sw.js` as an optional file. Kept out of `index.html` so that app updates stay small. |
 | `sw.js` | Service worker. Serves the cached copy first and refreshes it in the background. |
 | `manifest.webmanifest`, `icon-180.png`, `icon-512.png` | Home-screen install metadata and icons. |
 | `google-sheet-script.gs` | Google Apps Script the sheet owner pastes into their sheet. Not loaded by the app. |
@@ -103,6 +104,12 @@ Keep targets keyed to ANIM. The legend, accessible canvas name, SVG highlight pa
 sessionDemo uses the highlighted row from rowsFor or the set open in the rep editor. Capture demoLoad before progression changes the weight. The local session.loads[exId][pid][j] snapshot keeps the original stack, colors and unit alongside sw without changing the Sheet format. Pass the same load to both renderers. Check switching lifters, editing past sets, kg rounding and empty bars.
 
 The primary renderer is a single reusable WebGL canvas. `athlete3D.rig(key,t,load)` solves joint positions in decimetres (Y up, Z forward). `motionPlayer` handles rep timing, pause, reduced motion, scrubbing and camera rotation. Keep the mesh embedded for offline use. Its packed little-endian layout is 12 bytes per vertex (3 signed 16-bit coordinates scaled by 2700, 3 bone indices, 2 explicit weight bytes and a palette index), then unsigned 16-bit triangle indices. Keep `ANIM`, `athlete3D.view`, and the rig in sync. Check all views, fixed contacts, joint continuity, and bar paths after movement edits.
+
+The model data is not in `index.html`. `athlete3D.create()` returns `null` until `window.ATHLETE_MODEL` exists, and `motionPlayer.mount()` then leaves the SVG preview in place without creating a canvas, so it can try again. When the file finishes loading it fires an `athlete-model` event and an open demo redraws in 3D. Do not inline the data again: every app change would make each phone download it again.
+
+Outside a group's program dates (`outsideProgram()` is -1 before the start, 1 after the end), `pweek()` returns `null`, so Today applies no week, phase or deload and shows when the program starts or ended. This matches `datedPlan().outside` on the calendar. Viewing a week with the arrows still works.
+
+Support iOS 14 and later. Avoid `Object.hasOwn`, `Array.prototype.at`, `structuredClone`, `findLast` and `toSorted`; a test checks for them.
 
 The offline fallback SVG renderer lives in `index.html`. `ANIM` defines pose data, props and equipment. `pose(key,t)` returns a frame from 0 to 1 using joint angles and fixed contacts. `animSVG(key)` samples a half-rep and uses SVG transforms to fit the artwork to each moving limb. The lowering phase is longer than the lifting phase. Keep path and transform timing aligned when changing playback speed. Pass `'a'` or `'b'` for a static endpoint. The floor sits at y=104.
 

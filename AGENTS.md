@@ -14,6 +14,7 @@ Keep collaboration instructions here, implementation details in `CLAUDE.md` and 
 ## Preserve these behaviors
 
 - Keep HTML, CSS and plain JavaScript in `index.html` with no build step or remote dependencies. Preserve large tap targets, safe areas, 16px or larger inputs and the dark theme with lime accents.
+- The one exception is `athlete-model.js`, which holds the large 3D model data. Keep bulky generated data out of `index.html` so that app updates stay small, and add any new file to `sw.js`.
 - Keep existing `barbell-math-v1` data readable. Migrate old records in place. Preserve active sessions, history and queued rows. Use `S` for persistent state and `U` for temporary UI state. Use `save(1)` for shared setup changes and `save()` for local changes.
 - Follow the existing `V` views, `data-act` actions in `A` and `data-bind` fields. Escape user text with `esc()` in HTML. Preserve input focus during edits and background sync.
 - Keep quarter-unit arithmetic and paired inventory. Build stacks lightest first, display heaviest first and include the return to the first lifter. The exercise's `pl` switch controls plate math. A zero-weight bar can still take plates.

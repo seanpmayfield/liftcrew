@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard})",ctx);
+  return vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek})",ctx);
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -690,4 +690,50 @@ test('crew sync status and conflict prompts keep connection details out of norma
   S.settings.syncUrl='';
   assert.match(V.history(),/Saved on this device only/);
   assert.doesNotMatch(V.history(),/Sync now/);
+});
+
+test('outside the program dates no week applies on Today, matching the calendar',()=>{
+  const p=phone(()=>({}));
+  p.S.people=[{id:'a',name:'A'}];
+  p.S.workouts=[{id:'w',name:'Lift',ex:['x']}];
+  p.S.exercises=[{id:'x',name:'Bench Press',bar:45,sets:3,reps:6,top:10,pl:true}];
+  p.S.program={name:'P',weeks:[{phase:'Base',note:'2 RIR'},{phase:'Deload',note:'3 RIR'}]};
+  p.A.addG();
+  const g=p.S.groups[0],day=n=>new Date(Date.parse(p.today())+n*864e5).toISOString().slice(0,10);
+  assert.equal(p.outsideProgram(),0);                    // no start date: the stored week applies
+  assert.equal(p.pweek().phase,'Base');
+  g.start=day(-8);
+  assert.equal(p.outsideProgram(),0);
+  assert.equal(p.pweek().phase,'Deload');                 // second week by date
+  g.start=day(-60);
+  assert.equal(p.outsideProgram(),1);                     // finished
+  assert.equal(p.pweek(),null);
+  assert.equal(p.datedPlan(p.today()).outside,true);
+  assert.match(p.vStart(),/Program ended/);
+  assert.doesNotMatch(p.vStart(),/Deload/);
+  g.start=day(10);
+  assert.equal(p.outsideProgram(),-1);                    // not started
+  assert.equal(p.pweek(),null);
+  assert.match(p.vStart(),/Program starts/);
+  p.A.start();
+  assert.equal(p.S.session.name,'Lift');                  // no week prefix and no deload factor
+  assert.equal(p.S.session.k,1);
+  p.S.session=null;
+  p.U.week=2;                                             // viewing a week still works
+  assert.equal(p.outsideProgram(),0);
+  assert.equal(p.pweek().phase,'Deload');
+});
+
+test('the 3D model ships as its own cached file and the app avoids newer-only browser features',()=>{
+  const page=fs.readFileSync('index.html','utf8'),worker=fs.readFileSync('sw.js','utf8');
+  assert.ok(page.length<400000,'index.html should stay small: '+page.length);
+  assert.match(page,/<script src="athlete-model\.js" defer/);
+  assert.match(worker,/athlete-model\.js/);
+  assert.doesNotMatch(app,/Object\.hasOwn\(|\.at\(|structuredClone|findLast|toSorted/);
+  const scope={};
+  new Function('window',fs.readFileSync('athlete-model.js','utf8'))(scope);
+  assert.equal(scope.ATHLETE_MODEL.mesh.n,55946);
+  assert.ok(scope.ATHLETE_MODEL.complexion.length&&scope.ATHLETE_MODEL.shapeDelta.length);
+  const p=phone(()=>({}));
+  assert.equal(p.athlete3D.create({getContext(){throw Error('should not be reached without the model')}}),null);
 });
