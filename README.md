@@ -62,6 +62,18 @@ When two phones change different working weights, the app combines the edits usi
 
 An empty crew cannot replace the shared setup. Use the sheet copy to restore a crew removed by mistake.
 
+## Choose who uses each phone
+
+1. On each phone, open **Settings → Sync now** and check that your crew has loaded.
+2. Under **This phone**, tap your own name and confirm. Check the name on **Today**. Each phone remembers its own choice, even offline. Select **Hybrid PPL** on each phone if needed.
+3. When training together, the host selects everyone present on **Today** and taps **Start workout → Link phones**. Each guest uses the invitation for their own name. A phone assigned to another lifter will reject the code.
+
+Everyone can see the bar order and weights. Each personal phone can edit its own lifter’s profile, working weights, maxes and sets. The host still changes exercises and finishes for everyone. For a solo workout, leave only yourself selected. Workouts that cannot link phones use just your name on a personal phone.
+
+If someone forgets their phone, the host can tap **One phone** and confirm to log for everyone until **Finish**. Between sessions, use **Settings → This phone → Change** to switch names or select **Use as shared phone**. Shared phones can manage the crew and log for everyone. Existing installs stay shared until you choose a name.
+
+The name choice helps prevent accidental edits. It provides no account authentication. The plan and plates are still shared, and anyone with access to the sync address can still access the shared setup.
+
 ## Using it at the gym
 
 1. **Today**: pick the workout, tap who is here, Start.
@@ -108,7 +120,7 @@ Update the Apps Script on the intended workout sheet first. Check **Settings →
 1. On the host phone, choose the Hybrid PPL week, workout and people on **Today**. Tap **Start workout → Link phones** before logging any sets. Give each other lifter only their own 12-character code. Tap **Codes** to hide the list.
 2. On each other phone, open **Today → Join a shared workout**, enter the code and tap **Join**. One workout can be open per script at a time. Codes expire after 12 hours or when the workout ends.
 3. Tap **+ Add weight** beside your name for each new exercise. Enter the total including the bar. For plated lifts, wait for all starting weights. Follow **Up now** and check the plates on each side, including the return to the heaviest lifter. If the exact load is unavailable, check the displayed weight before lifting.
-4. Tap your set, enter reps and tap **Save reps**. Allow a few seconds for the next turn to appear. The host can log for anyone and chooses the next exercise. If the app reports a change from another phone, review the latest sets before trying again.
+4. Tap your set, enter reps and tap **Save reps**. Allow a few seconds for the next turn to appear. The host chooses the next exercise. A host using a shared phone can log for anyone. If the app reports a change from another phone, review the latest sets before trying again.
 5. The host taps **Finish** once for everyone. The host phone keeps the local history and sends results to the spreadsheet. **Leave** on another phone only disconnects that phone.
 
 If reception drops, pause until the phones reconnect or have everyone stop entering sets. The host can select **One phone**, check the last confirmed entries against the crew’s recollection and add anything missing. Continue and finish offline on that phone. It will retry the upload when connected. Starting and finishing on one phone also works without linking.
@@ -131,7 +143,7 @@ Under **Crew**, open a member and choose **Exercise model**. The male and female
 
 ## Shared editing and groups
 
-Everyone using LiftCrew can edit the plan, crew, one-rep maxes and plate inventory without a PIN. Edits sync across the crew. Coordinate changes before editing shared workouts.
+Everyone using LiftCrew can edit the plan and plate inventory without a PIN. Use a shared phone to add or remove members. On a personal phone, other lifters’ profiles and one-rep maxes are view only. Edits sync across the crew. Coordinate changes before editing shared workouts.
 
 Under **Plan > Setup > Groups**, the trainer can create groups. Each group has its own people, workouts, program weeks and preset weights. The first group starts with everyone and the current plan.
 

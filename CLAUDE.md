@@ -139,6 +139,12 @@ Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()`
 
 Use the Monday buttons in `hybridCard()` so mobile date pickers cannot submit a partial date. Browsing months uses only `U.startMonth`. A selected Monday or an empty string for manual weeks is stored in the group's existing `start` field. Use date-only UTC arithmetic when listing Mondays and previewing Week 2.
 
+### Personal phones
+
+`S.phoneLifter` is an optional local person ID. Change it between sessions with `save()`. Leave it out of `cfg()` and preserve it when applying a remote setup. If the ID disappears, keep other members read-only until the user confirms another choice. Use `canEditField()` for profile, weight and max controls and `barCan()` for session input, including the host. Verify the invitation seat before `boardSession()` changes the selected group. The local choice prevents accidental edits and provides no server authentication.
+
+With a personal phone, a multi-lifter Hybrid session waits for linking or a confirmed **One phone** choice. The latter sets `session.onePhone` for workout entry only. Clear it with the session on Finish. Always preserve the host’s ability to select exercises, collect confirmed loads, apply earned increases and queue the full crew’s log. Other sessions default to the selected person only.
+
 ### Linked Hybrid workouts
 
 The optional `sharedBar` action uses a single active rotation per script project. `sharedBar_()` checks the current setup revision at creation. It stores the board, a random host key and individual codes in Script Properties behind the script lock. Each stored set holds reps, actual weight, requested weight and the ordered stack. Keep the serialized value under the Apps Script property limit. Access expires after 12 hours. The next rotation replaces the old one. Only the host receives the invitation list. Keep codes, sessions and pending cleanup out of `cfg()`.

@@ -35,8 +35,19 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .chips.scroll::-webkit-scrollbar{display:none}
 .chip{white-space:nowrap;padding:9px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:600;font-size:15px;color:var(--mut)}
 .chip.on{background:var(--acc);border-color:var(--acc);color:var(--accTx)}
-.chip[data-act=togWE]{white-space:normal;overflow-wrap:anywhere}
+.chip[data-act=togWE],.chip[data-act=togP]{white-space:normal;overflow-wrap:anywhere}
 .chip.done::after{content:" ✓"}
+.phoneName{display:flex;align-items:center;gap:10px;min-height:44px;width:100%;text-align:left;overflow-wrap:anywhere}
+.phoneName .grow{font-weight:650}
+.phoneName .action{color:var(--acc);font-weight:650;font-size:14px}
+.phoneNames{display:grid;gap:8px;margin-top:12px}
+.phoneNames button{min-height:46px;text-align:left;overflow-wrap:anywhere}
+.phoneNames button[data-id=""]{color:var(--mut)}
+.phoneMode{margin:0 0 12px;overflow-wrap:anywhere}
+.phoneName+.groupTitle{margin-top:10px}
+.set.next:disabled{border-color:var(--line);color:var(--mut)}
+.phoneNote{font-size:14px;color:var(--mut);margin:8px 0 0}
+input:disabled,select:disabled{opacity:.75;-webkit-text-fill-color:var(--tx)}
 input{font:inherit;font-size:16px;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;width:100%;min-width:0;outline:none}
 input:focus{border-color:var(--acc)}
 label.f{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
@@ -215,6 +226,16 @@ const U={workout:null,present:null,sel:null,sheet:null,reps:null,open:null,sync:
 function save(cfgChanged){if(cfgChanged)S.cfgDirty=true;localStorage.setItem(KEY,JSON.stringify(S));if(cfgChanged)later()}
 const P=id=>S.people.find(p=>p.id===id), E=id=>S.exercises.find(e=>e.id===id);
 const own=(pid,exId)=>+(S.weights[pid]&&S.weights[pid][exId])||0;
+// The personal selection is a local guard against slips. Never include it in cfg().
+const myEntry=pid=>!S.phoneLifter||S.phoneLifter===pid;
+function canEditField(path){
+  const [area,key]=path.split('.');
+  if(area==='people')return myEntry(S.people[key]?.id);
+  if(area==='weights'||area==='orm')return myEntry(key);
+  return true;
+}
+const canLinkHere=()=>!!(gProgram()?.hybrid&&pweek()&&S.settings.syncUrl);
+const waitingToLink=s=>!!S.phoneLifter&&s.present.length>1&&!s.link&&!s.onePhone;
 const wOf=(pid,exId)=>own(pid,exId)||preset(exId);   // a lifter's own weight, else the group's preset
 const unit=()=>S.settings.unit;
 const ormOf=(pid,exId)=>+(S.orm[pid]&&S.orm[pid][exId])||0;
@@ -1796,6 +1817,30 @@ function demoCard(ex,load,name,bar=''){
 
 /* ---------- views ---------- */
 const V={};
+function phoneBadge(id){
+  if(!S.phoneLifter)return '';
+  return myEntry(id)?'<span class="tag">You</span>':'<span class="sm mut">View only</span>';
+}
+function phoneCard(){
+  const me=P(S.phoneLifter),missing=S.phoneLifter&&!me;
+  const label=me?me.name:missing?'Choose your name again':'Shared phone';
+  const choosing=!S.session&&(U.choosePhone||!me);
+  if(!S.people.length&&!S.phoneLifter)return '';
+  let note='Choose your name to prevent accidental edits to other lifters. This stays on this phone.';
+  if(me)note='Only your weights, maxes and sets are editable here. Everyone can still see the rotation.';
+  if(S.session?.onePhone)note='One phone mode lets you log everyone’s sets until Finish.';
+  if(missing)note='The saved lifter is missing from this crew. Edits to other lifters stay locked.';
+  return `<h2>This phone</h2><div class="card">
+    <div class="row"><b class="grow" style="overflow-wrap:anywhere">${esc(label)}</b>
+      ${me&&!S.session?`<button class="btn sm ghost" data-act="phoneOptions">${choosing?'Cancel':'Change'}</button>`:''}</div>
+    <p class="phoneNote">${note}</p>
+    ${S.session?'<p class="phoneNote">Change this setting between workouts.</p>':''}
+    ${choosing?`<div class="phoneNames">
+      ${S.people.filter(p=>p!==me).map(p=>`<button class="btn ghost" data-act="phoneLifter" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}
+      ${S.phoneLifter?'<button class="btn ghost" data-act="phoneLifter" data-id="">Use as shared phone</button>':''}
+    </div>`:''}
+  </div>`;
+}
 V.today=()=>S.session?vSession():vStart();
 function vStart(){
   if(!S.people.length)return `<h1>Barbell Math</h1><div class="card empty"><p>Add the people you lift with and their weights to get started.</p><button class="btn" data-act="tab" data-t="people">Add your crew</button></div>`;
@@ -1805,17 +1850,23 @@ function vStart(){
   if(U.startDate&&U.startDate!==today())U.workout=null;
   U.startDate=today();
   if(!vis.some(w=>w.id===U.workout))U.workout=(plan?.rest?null:plan?.workout||vis[0])?.id||null;
+  const me=S.phoneLifter,here=ppl.some(p=>p.id===me),solo=me&&!canLinkHere();
   if(!U.present)U.present=ppl.map(p=>p.id);
   U.present=U.present.filter(id=>ppl.some(p=>p.id===id));
+  if(me&&(!here||solo))U.present=here?[me]:[];
+  else if(me&&!U.present.includes(me))U.present.push(me);
   return `<h1>Barbell Math</h1>
-  ${G.length>1?`<h2>Group</h2><div class="chips">${G.map(x=>`<button class="chip ${x===g?'on':''}" data-act="pickG" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><div style="height:12px"></div>`:''}
+  <button class="phoneName" data-act="thisPhone"><span class="sm mut">This phone</span>
+    <span class="grow">${esc(me?P(me)?.name||'Lifter missing':'Shared')}</span><span class="action">${me&&P(me)?'Change':'Choose your name'} ›</span></button>
+  ${G.length>1?`<h2 class="groupTitle">Group</h2><div class="chips">${G.map(x=>`<button class="chip ${x===g?'on':''}" data-act="pickG" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><div style="height:12px"></div>`:''}
   ${outsideProgram()?`<div class="card"><div class="row"><div class="grow"><div class="b">${outsideProgram()<0?'Program starts '+dayName(g.start,{month:'short',day:'numeric'}):'Program ended '+dayName(isoDay(new Date(Date.parse(g.start)+(gProgram().weeks.length*7-1)*864e5)),{month:'short',day:'numeric'})}</div><div class="sm mut">No program week applies today. Pick any workout to train anyway.</div></div><button class="btn sm ghost" data-act="week" data-d="0">View weeks</button></div></div>`:''}
   ${pw?`<div class="card"><div class="row"><button class="x" data-act="week" data-d="-1">‹</button><div class="grow" style="text-align:center" data-act="weekNow"><div class="b">Week ${wk()} of ${gProgram().weeks.length}${U.week?' <span class="mut sm">(viewing)</span>':''}</div><div class="sm mut">${esc([pw.phase,pw.note,pw.pct?pw.pct+'% of 1-rep max':''].filter(Boolean).join(' · '))}</div>${U.week?'<div class="sm" style="color:var(--acc)">Tap to return to the current week</div>':''}</div><button class="x" data-act="week" data-d="1">›</button></div></div>`:''}
   <h2>Workout</h2>
   ${plan?.rest?'<p class="mut sm">Rest day. Choose a workout to train anyway.</p>':plan?.workout&&U.workout===plan.workout.id?`<p class="sm">Planned today · ${plan.ids.map(id=>esc(E(id).name)).join(' · ')}</p>`:''}
   <div class="chips">${vis.map(w=>`<button class="chip ${w.id===U.workout?'on':''}" data-act="pickW" data-id="${w.id}">${esc(w.name)}</button>`).join('')||'<span class="mut">No workouts here. Check Plan → Setup.</span>'}</div>
-  <h2>Who's here</h2><div class="chips">${ppl.map(p=>`<button class="chip ${U.present.includes(p.id)?'on':''}" data-act="togP" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
-  <div style="height:22px"></div>
+  <h2>Who's here</h2><div class="chips">${ppl.map(p=>`<button class="chip ${U.present.includes(p.id)?'on':''}" data-act="togP" data-id="${p.id}" ${me&&(p.id===me||!here||solo)?'disabled':''}>${esc(p.name)}${me===p.id?' · You':''}</button>`).join('')}</div>
+  ${me?`<p class="phoneNote">${!here?'Choose a group with your name or check This phone in Settings.':solo?'You can log for yourself. Use a shared phone to log for everyone.':U.present.length>1?'Hosting? Start here. Guests join below.':'Select other lifters here to host a shared workout.'}</p>`:''}
+  <div style="height:14px"></div>
   <button class="btn" data-act="start" ${U.workout&&U.present.length?'':'disabled'}>Start workout</button>
   ${S.settings.syncUrl&&hybridGroup()?`<details class="card" style="margin-top:12px"><summary>Join a shared workout</summary>
     <label class="f" for="barJoin">Your code from the host phone</label>
@@ -1875,9 +1926,15 @@ function rememberLoad(s,ex,pid,index){
 // The host owns Finish and the normal offline log queue. Never put a role
 // code, live set or session in cfg(). Linked weight edits stay local until Finish.
 function barPanel(s){
-  if(!s.hybrid||!S.settings.syncUrl||!s.week||s.present.length<2)return '';
+  if(s.onePhone)return '<div class="tag phoneMode">One phone · logging for everyone until Finish</div>';
+  if(!s.hybrid||!s.week||s.present.length<2)return '';
   const link=s.link;
   if(!link){
+    if(waitingToLink(s))return `<div class="card">
+      <div class="row"><button class="btn grow" data-act="startBar" ${S.settings.syncUrl?'':'disabled'}>${U.barSending?'Connecting…':'Link phones'}</button>
+      <button class="btn sm ghost" data-act="soloBar">One phone</button></div>
+      <p class="phoneNote">Link phones to enter your own sets. Choose One phone only if you’re logging for everyone.</p></div>`;
+    if(!S.settings.syncUrl)return '';
     const started=Object.values(s.sets).some(sets=>Object.values(sets).some(a=>a.length));
     return started?'':`<button class="btn sm ghost" data-act="startBar">${U.barSending?'Connecting…':'Link phones'}</button>
       <span class="sm mut">Optional · start before the first set</span>`;
@@ -1888,11 +1945,13 @@ function barPanel(s){
     ${link.host&&!link.closed?'<button class="btn sm ghost" data-act="codes">Codes</button>':''}
     ${link.host?'<button class="btn sm ghost" data-act="soloBar">One phone</button>':''}</div>
     ${link.host&&U.codes&&!link.closed?`<p class="sm mut">Give each lifter their code for Today → Join. Keep these private.</p>
-      ${s.present.map((id,i)=>`<div class="row"><span class="grow">${esc(P(id).name)}</span><code style="user-select:all">${esc(link.codes[i])}</code></div>`).join('')}`:''}</div>`;
+      ${s.present.map((id,i)=>id===S.phoneLifter?'':`<div class="row"><span class="grow">${esc(P(id).name)}</span><code style="user-select:all">${esc(link.codes[i])}</code></div>`).join('')}`:''}</div>`;
 }
 function barCan(pid){
-  const link=S.session?.link;
-  return !link||(!link.closed&&(link.host||pid===link.me));
+  const s=S.session,link=s?.link;
+  if(!s?.present.includes(pid)||waitingToLink(s))return false;
+  if(link)return myEntry(pid)&&!link.closed&&(link.host||pid===link.me);
+  return s.onePhone||myEntry(pid);
 }
 function barWaiting(){
   return U.sheet||U.reps||document.activeElement?.tagName==='INPUT';
@@ -1954,7 +2013,7 @@ function dropGuest(message){
 }
 async function openBar(join){
   const s=S.session,url=S.settings.syncUrl;
-  if(U.barSending||!url||join&&s||!join&&(!s?.hybrid||s.link))return;
+  if(U.barSending||!url||join&&s||!join&&(!s?.hybrid||s.link||s.onePhone))return;
   const code=join?$('#barJoin').value.toUpperCase().replace(/[\s-]/g,''):'';
   if(join&&!/^[A-F0-9]{12}$/.test(code))return alert('Enter the 12 characters from the host phone.');
   if(!join&&Object.values(s.sets).some(st=>Object.values(st).some(a=>a.length)))return alert('Link phones before logging sets.');
@@ -1978,6 +2037,7 @@ async function openBar(join){
     const b=result.board;
     if(!b||b.closed)throw Error('This rotation has ended.');
     if(join&&result.seat<0)throw Error('Use an individual invitation.');
+    if(join&&!myEntry(b.present[result.seat]))throw Error('That code is for another lifter. Check This phone in Settings and ask for your own code.');
     const live=join?boardSession(b):s;
     live.link={host:!join,key:body.key,me:b.present[result.seat],codes:result.codes};
     delete live.pendingHost;
@@ -1991,6 +2051,7 @@ async function openBar(join){
 async function barRequest(change){
   const s=S.session,link=s?.link;
   if(!link||link.closed||U.barSending||!change&&(U.barPolling||barWaiting()||document.hidden))return false;
+  if(change?.pid&&!barCan(change.pid))return false;
   const rev=link.revision;
   if(change){U.barSending=true;render()}else U.barPolling=true;
   let repaint=!!change;
@@ -2033,13 +2094,15 @@ document.addEventListener('visibilitychange',pollBar);
 // confirmed sets and finish offline with the existing local workout queue.
 async function onePhone(){
   const s=S.session,link=s?.link;
-  if(!link?.host||U.barSending)return;
-  if(!confirm('End sharing and continue on this phone? Have everyone stop logging first.'))return;
+  if(!s||U.barSending||(!link?.host&&!waitingToLink(s)))return;
+  if(!confirm((link?'End sharing? Have everyone stop logging first. ':'')+'Allow this phone to edit weights and sets for everyone until Finish?'))return;
+  if(!link){s.onePhone=true;save();render();return}
   if(!link.closed&&!await barRequest({op:'close'})){
     if(!U.barOffline||!confirm('Connection unavailable. Only sets already visible on this phone will be kept. Check the sets with the crew and finish on this phone only?'))return;
     S.retireBar={key:link.key,url:S.settings.syncUrl};
   }
   const dirty=releaseWeights(s);
+  if(S.phoneLifter)s.onePhone=true;
   delete s.link;U.codes=false;U.barError='';save(dirty);render();
 }
 function linkedSet(s,ex,pid,j){
@@ -2100,15 +2163,16 @@ function vSession(){
   if(guest&&hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">All sets logged for ${esc(ex.name)}</div><div class="mut sm">The host chooses the next exercise.</div></div>`;
   let list='';
   rows.forEach((r,i)=>{
-    list+=`<div class="lift ${i===hi?'sel':''}" data-act="sel" data-pid="${r.pid}"><div class="row"><div class="grow b">${esc(r.name)}</div>${ex.nw?'':`<button class="wt" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):s.hybrid?'+ Add weight':'set'} <span class="mut sm">${r.w?unit():''}</span></button>`}</div>
+    list+=`<div class="lift ${i===hi?'sel':''}" data-act="sel" data-pid="${r.pid}"><div class="row"><div class="grow b" style="overflow-wrap:anywhere">${esc(r.name)}</div>${s.onePhone?'':phoneBadge(r.pid)}${ex.nw?'':`<button class="wt" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):s.hybrid?'+ Add weight':'set'} <span class="mut sm">${r.w?unit():''}</span></button>`}</div>
       ${info(r.pid)}
       <div class="sets" style="margin-top:10px">${bubbles(r,ex,sets)}</div></div>`;
     if(bb&&rows.length>1){
       list+=`<div class="strip">${i<rows.length-1?'↓':'↺'} <span>${changeTxt(r,1)}${i<rows.length-1?'':' for '+esc(rows[0].name)}</span></div>`;
     }else list+='<div style="height:8px"></div>';
   });
-  const tp=(s.link?[]:tips(ex)).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
+  const tp=(s.link||waitingToLink(s)?[]:tips(ex)).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
   return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">${guest?'Leave':'Finish'}</button></div>
+  ${S.phoneLifter&&!s.onePhone?`<div class="tag phoneMode">This phone · ${esc(P(S.phoneLifter)?.name)}</div>`:''}
   ${barPanel(s)}
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
   ${s.hybrid?`<div class="sm" style="margin-bottom:12px">${s.deload?'Deload · Weight edits last for this session only.':!ex.nw&&s.hybrid[ex.id]&&increment(ex)>0?`All ${ex.sets} sets at ${Math.max(ex.reps,ex.top||0)}+ reps with the prescribed weight earn +${fmt(increment(ex))} ${unit()} next time.`:'No automatic increase for this exercise.'}</div>`:''}
@@ -2125,15 +2189,15 @@ function bubbles(r,ex,sets){
   return h;
 }
 V.people=()=>`<h1>Crew</h1>
-  ${S.people.map((p,i)=>`<div class="card"><div class="row" data-act="openP" data-id="${p.id}"><div class="grow b" style="font-size:18px">${esc(p.name)}</div><span class="mut">${U.open===p.id?'▾':'▸'}</span></div>
+  ${S.people.map((p,i)=>`<div class="card"><div class="row" data-act="openP" data-id="${p.id}"><div class="grow b" style="font-size:18px;overflow-wrap:anywhere">${esc(p.name)}</div>${phoneBadge(p.id)}<span class="mut">${U.open===p.id?'▾':'▸'}</span></div>
     ${U.open===p.id?`<div style="margin-top:12px"><label class="f">Name</label><input data-bind="people.${i}.name" value="${esc(p.name)}">
       <label class="f" style="margin-top:12px" for="memberModel">Exercise model</label>
       <select id="memberModel" data-bind="people.${i}.model"><option value="male">Male</option><option value="female" ${p.model==='female'?'selected':''}>Female</option></select>
       <h2 style="margin-left:0">Weights (${unit()})</h2><div class="row sm mut"><span class="grow">Exercise</span><span style="width:84px">Working</span><span style="width:84px">1-rep max</span></div>
       ${S.exercises.filter(e=>!e.nw).map(e=>`<div class="row" style="margin-top:8px"><span class="grow sm">${esc(e.name)}</span><input style="width:84px" inputmode="decimal" data-num data-bind="weights.${p.id}.${e.id}" value="${own(p.id,e.id)||''}" placeholder="${preset(e.id)?fmt(preset(e.id)):'—'}"><input style="width:84px" inputmode="decimal" data-num data-bind="orm.${p.id}.${e.id}" value="${ormOf(p.id,e.id)||''}" placeholder="auto"></div>`).join('')}
       <p class="mut sm">${gProgram()?.hybrid?'Hybrid PPL uses working weights. Maximums are kept for other programs.':'Leave 1-rep max empty to estimate it from logged sets and suggest working weights.'}</p>
-      <button class="btn danger" data-act="delP" data-id="${p.id}" style="margin-top:8px">Remove ${esc(p.name)}</button></div>`:''}</div>`).join('')}
-  <div class="card"><div class="row"><input id="newP" placeholder="Add a name" autocomplete="off"><button class="btn sm" data-act="addP">Add</button></div></div>`;
+      ${S.phoneLifter?'':`<button class="btn danger" data-act="delP" data-id="${p.id}" style="margin-top:8px">Remove ${esc(p.name)}</button>`}</div>`:''}</div>`).join('')}
+  ${S.phoneLifter?'<p class="phoneNote">To add or remove members, switch to a shared phone in Settings.</p>':'<div class="card"><div class="row"><input id="newP" placeholder="Add a name" autocomplete="off"><button class="btn sm" data-act="addP">Add</button></div></div>'}`;
 // Use date-only UTC arithmetic so DST never moves a workout into the next day.
 const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const isoDay=date=>date.toISOString().slice(0,10);
@@ -2362,7 +2426,7 @@ function conflictCard(){
   return `<div class="card"><b>Two versions of your crew data</b>
     <p>This device and the crew have different members, plans or weights. Choosing a version replaces the other copy. Workout logs stay separate.</p>
     ${S.session?'Finish your workout before choosing.':`<button class="btn ghost" data-act="resolve" data-source="sheet">Use the crew’s version</button>
-    ${S.people.length?'<button class="btn ghost" style="margin-top:8px" data-act="resolve" data-source="phone">Use this device’s version for everyone</button>':''}`}
+    ${S.phoneLifter?'<p class="phoneNote">Switch to a shared phone in Settings to replace the crew’s copy.</p>':S.people.length?'<button class="btn ghost" style="margin-top:8px" data-act="resolve" data-source="phone">Use this device’s version for everyone</button>':''}`}
   </div>`;
 }
 function syncCard(){
@@ -2381,6 +2445,7 @@ V.history=()=>`<h1>Log</h1>
     return `<div class="card"><div class="row"><div class="grow"><span class="b">${esc(h.name)}</span> <span class="mut sm">${h.date}</span></div><button class="btn sm ghost" data-act="share" data-id="${h.id}">Share</button><button class="x" data-act="delH" data-id="${h.id}">×</button></div>
     ${Object.keys(by).map(k=>`<div style="margin-top:10px"><div class="tag">${esc(k)}</div>${by[k].map(r=>`<div class="row sm"><span class="grow">${esc(r.person)}</span><span class="mut">${r.weight?fmt(r.weight)+' '+r.unit:'no weight'}</span><span class="b" style="min-width:90px;text-align:right">${r.sets.join(' · ')}</span></div>`).join('')}</div>`).join('')}</div>`}).join('')}`;
 V.settings=()=>`<h1>Settings</h1>
+  ${phoneCard()}
   <h2>Units</h2><div class="chips">${['lb','kg'].map(u=>`<button class="chip ${unit()===u?'on':''}" data-act="unit" data-u="${u}">${u}</button>`).join('')}</div>
   <h2>Plates you have</h2><div class="card">
     <div class="row sm mut"><span class="grow">Plate weight (${unit()})</span><span class="grow">How many in total</span><span style="width:36px"></span></div>
@@ -2455,10 +2520,16 @@ function render(){
   const oldStage=$('.demoStage'),time=oldStage?.querySelector?.('svg')?.getCurrentTime?.();
   const oldBar=$('svg.bar');
   $('#app').innerHTML=conflictCard()+V[S.tab]();
+  if(S.phoneLifter){
+    for(const field of document.querySelectorAll('#app [data-bind]')){
+      if(!canEditField(field.dataset.bind))field.disabled=true;
+    }
+    for(const button of document.querySelectorAll('#app [data-act=togGP]'))button.disabled=!myEntry(button.dataset.id);
+  }
   const link=S.session?.link;
-  if(link&&S.tab==='today'){
+  if(S.session&&S.tab==='today'){
     for(const button of document.querySelectorAll('#app [data-act=wEdit], #app [data-act=set], #app [data-act=exSel]')){
-      button.disabled=button.dataset.act==='exSel'?link.closed||!link.host:!barCan(button.dataset.pid);
+      button.disabled=button.dataset.act==='exSel'?!!link&&(link.closed||!link.host):!barCan(button.dataset.pid);
     }
   }
   slidePlates(oldBar,$('svg.bar'));
@@ -2487,6 +2558,15 @@ function render(){
 /* ---------- actions ---------- */
 const A={
   noop(){},
+  thisPhone(){A.tab({t:'settings',choosePhone:true})},
+  phoneOptions(){U.choosePhone=!U.choosePhone;render()},
+  phoneLifter({id}){
+    if(S.session||U.barSending||id===S.phoneLifter||(id!==''&&!P(id)))return;
+    if(!confirm(id?'Use this phone as '+P(id).name+'? You can only edit your own weights and sets.':'Use this as a shared phone? This allows editing every lifter.'))return;
+    if(id)S.phoneLifter=id;else delete S.phoneLifter;
+    U.choosePhone=false;U.open=null;U.present=null;
+    save();render();
+  },
   hybrid:installHybrid,
   startBar(){return openBar(false)},
   joinBar(){return openBar(true)},
@@ -2532,10 +2612,14 @@ const A={
     }
     saveDay({id:workout.id,ex:ids});
   },
-  tab(d){S.tab=d.t;U.startMonth=null;U.sel=null;save();render();window.scrollTo(0,0)},
+  tab(d){S.tab=d.t;U.choosePhone=!!d.choosePhone;U.startMonth=null;U.sel=null;save();render();window.scrollTo(0,0)},
   pickW(d){U.workout=d.id;render()},
-  togP(d){const i=U.present.indexOf(d.id);i<0?U.present.push(d.id):U.present.splice(i,1);render()},
+  togP(d){if(S.phoneLifter&&(myEntry(d.id)||!canLinkHere()))return;
+    const i=U.present.indexOf(d.id);i<0?U.present.push(d.id):U.present.splice(i,1);render()},
   start(){const w=S.workouts.find(x=>x.id===U.workout);if(!w)return;
+    if(S.session||!U.present?.length)return;
+    if(S.phoneLifter&&(!gPeople().some(p=>p.id===S.phoneLifter)||!U.present.includes(S.phoneLifter)||(U.present.length>1&&!canLinkHere())))
+      return alert('Check your name and group before starting.');
     const pw=pweek(),plan=U.week?null:datedPlan(today());
     const ids=plan?.workout?.id===w.id?plan.ids:w.ex.filter(E);
     if(!ids.length)return alert('Add exercises to this workout in Plan first.');
@@ -2575,7 +2659,8 @@ const A={
     if(S.session.link)return S.session.link.host&&barRequest({op:'select',exercise:d.id});
     S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){if(S.session.link)return;U.sel=U.sel===d.pid?null:d.pid;render()},
-  set(d){const s=S.session,ex=sessionEx(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
+  set(d){if(!barCan(d.pid))return;
+    const s=S.session,ex=sessionEx(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
     if(j>a.length)return;
     if(s.link)return linkedSet(s,ex,d.pid,j);
     if(j===a.length){
@@ -2586,11 +2671,13 @@ const A={
     save();render()},
   rAdj(d){U.reps.val=Math.max(0,(parseInt($('#rIn').value)||0)+ +d.d);render()},
   rClose(){U.reps=null;render()},
-  rDone(){const rp=U.reps,s=S.session,ex=sessionEx(s.cur),r=Math.max(0,parseInt($('#rIn').value)||0),sw=swOf(s,ex.id,rp.pid);
+  rDone(){if(!barCan(U.reps?.pid))return;
+    const rp=U.reps,s=S.session,ex=sessionEx(s.cur),r=Math.max(0,parseInt($('#rIn').value)||0),sw=swOf(s,ex.id,rp.pid);
     if(s.link)return sendReps(s,rp,r);
     s.sets[ex.id][rp.pid][rp.j]=r;if(sw[rp.j]==null)sw[rp.j]=actualW(ex,rp.pid);
     note(s,ex.id,rp.pid,learn(ex,rp.pid,sw[rp.j],r,s,isOv(s,ex.id,rp.pid)));U.reps=null;save();render()},
   rClear(){const rp=U.reps,s=S.session;
+    if(!barCan(rp?.pid))return;
     if(s.link){U.reps=null;return barRequest({op:'clear',exercise:s.cur,pid:rp.pid,index:rp.j})}
     s.sets[s.cur][rp.pid].splice(rp.j,1);swOf(s,s.cur,rp.pid).splice(rp.j,1);s.loads?.[s.cur]?.[rp.pid]?.splice(rp.j,1);U.reps=null;save();render()},
   wEdit(d){if(!barCan(d.pid))return;U.sheet={pid:d.pid,exId:S.session.cur,val:activeWeight(d.pid,S.session.cur)};render()},
@@ -2598,6 +2685,7 @@ const A={
   wClose(){U.sheet=null;render()},
   wDone(){
     const sh=U.sheet;
+    if(!barCan(sh?.pid))return;
     if(S.session.link){
       const weight=Number($('#wIn').value.trim().replace(',','.'));
       if(!Number.isFinite(weight)||weight<0||weight>10000||(!weight&&E(sh.exId).pl))return alert('Check the working weight.');
@@ -2605,8 +2693,10 @@ const A={
       U.sheet=null;return barRequest({op:'weight',exercise:sh.exId,pid:sh.pid,weight,initial});
     }
     hand(sh.exId,sh.pid,true);setW(sh.pid,sh.exId,Math.max(0,parseFloat($('#wIn').value)||0));U.sheet=null;render()},
-  wSug(){const sh=U.sheet;hand(sh.exId,sh.pid,false);setW(sh.pid,sh.exId,suggest(E(sh.exId),sh.pid,S.session));U.sheet=null;render()},
-  tip(d){hand(S.session.cur,d.pid,true);setW(d.pid,S.session.cur,+d.w);render()},
+  wSug(){const sh=U.sheet;if(!barCan(sh?.pid)||S.session.link)return;
+    hand(sh.exId,sh.pid,false);setW(sh.pid,sh.exId,suggest(E(sh.exId),sh.pid,S.session));U.sheet=null;render()},
+  tip(d){if(!barCan(d.pid)||S.session.link)return;
+    hand(S.session.cur,d.pid,true);setW(d.pid,S.session.cur,+d.w);render()},
   async finish(){const s=S.session,rows=[],increases=[];
     if(s.link&&!s.link.host){
       if(confirm('Leave this phone? The host still has the shared workout.'))dropGuest();
@@ -2627,8 +2717,9 @@ const A={
     for(const {pid,id,next} of increases)(S.weights[pid]??={})[id]=next;
     if(rows.length){S.history.unshift({id:s.id,date:s.date,name:s.name,rows});S.queue.push(...rows);S.tab='history'}
     S.session=null;U.sel=null;save(manual||increases.length>0);render();return sync()},
-  addP(){const n=$('#newP').value.trim();if(!n)return;const p={id:uid(),name:n};S.people.push(p);const g=grp();if(g)g.people.push(p.id);U.open=p.id;if(U.present)U.present.push(p.id);save(1);render()},
-  delP(d){if(!confirm('Remove this person and their weights?'))return;S.people=S.people.filter(p=>p.id!==d.id);delete S.weights[d.id];delete S.orm[d.id];(S.groups||[]).forEach(g=>g.people=g.people.filter(x=>x!==d.id));save(1);render()},
+  addP(){if(S.phoneLifter)return;
+    const n=$('#newP').value.trim();if(!n)return;const p={id:uid(),name:n};S.people.push(p);const g=grp();if(g)g.people.push(p.id);U.open=p.id;if(U.present)U.present.push(p.id);save(1);render()},
+  delP(d){if(S.phoneLifter||!confirm('Remove this person and their weights?'))return;S.people=S.people.filter(p=>p.id!==d.id);delete S.weights[d.id];delete S.orm[d.id];(S.groups||[]).forEach(g=>g.people=g.people.filter(x=>x!==d.id));save(1);render()},
   openP(d){U.open=U.open===d.id?null:d.id;render()},
   addW(){const w={id:uid(),name:'New workout',ex:[]};S.workouts.push(w);const g=grp();if(g)g.workouts.push(w.id);save(1);render()},
   delW(d){if(!confirm('Delete this workout?'))return;S.workouts=S.workouts.filter(w=>w.id!==d.id);(S.groups||[]).forEach(g=>g.workouts=g.workouts.filter(x=>x!==d.id));save(1);render()},
@@ -2646,7 +2737,8 @@ const A={
   openG(d){U.openG=U.openG===d.id?null:d.id;render()},
   addG(){U.openG=addGroup().id;save(1);render()},
   delG(d){if(!confirm('Delete this group? People, workouts and logs are kept.'))return;S.groups=S.groups.filter(g=>g.id!==d.g);if(S.group===d.g)S.group=null;save(1);render()},
-  togGP(d){const g=S.groups.find(x=>x.id===d.g),i=g.people.indexOf(d.id);i<0?g.people.push(d.id):g.people.splice(i,1);U.present=null;save(1);render()},
+  togGP(d){if(!myEntry(d.id))return;
+    const g=S.groups.find(x=>x.id===d.g),i=g.people.indexOf(d.id);i<0?g.people.push(d.id):g.people.splice(i,1);U.present=null;save(1);render()},
   togGW(d){const g=S.groups.find(x=>x.id===d.g),i=g.workouts.indexOf(d.id);i<0?g.workouts.push(d.id):g.workouts.splice(i,1);U.workout=null;save(1);render()},
   addWk(d){const g=S.groups.find(x=>x.id===d.g),last=g.program.weeks[g.program.weeks.length-1];g.program.weeks.push({phase:last?last.phase:'',note:last?last.note:'',pct:last?last.pct||0:0});save(1);render()},
   delWk(d){const g=S.groups.find(x=>x.id===d.g);g.program.weeks.splice(+d.j,1);save(1);render()},
@@ -2659,6 +2751,7 @@ const A={
   resolve(d){
     if(busy||S.session||U.conflict==null)return;
     const phone=d.source==='phone';
+    if(phone&&S.phoneLifter)return;
     if(confirm(phone?'Replace the crew’s members, plans and weights with this device’s version for everyone?':'Discard changes to members, plans and weights on this device and use the crew’s version?'))
       sync(true,{phone,ts:U.conflict});
   },
@@ -2689,6 +2782,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(
   if(S.session?.link&&SETUP_ACTIONS.has(t.dataset.act))return alert('Finish the shared workout before changing the crew or plan.');
   A[t.dataset.act](t.dataset,t)});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
+  if(t.dataset.bind&&!canEditField(t.dataset.bind))return render();
   if(S.session?.link&&(t.dataset.plan||t.dataset.weeks||t.dataset.bind)){
     alert('Finish the shared workout first. Change working weights on Today.');
     return render();
