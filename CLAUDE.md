@@ -135,6 +135,10 @@ Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()`
 - Linked weights stay in `session.link.weights` until the host finishes or switches to one phone. Only ordinary working weights carry forward. Deload changes are temporary.
 - Finish groups consecutive sets at the same load by person and exercise. It adds the workout to `history` and appends rows to `queue` on the host only.
 
+### Hybrid start date
+
+Use the Monday buttons in `hybridCard()` so mobile date pickers cannot submit a partial date. Browsing months uses only `U.startMonth`. A selected Monday or an empty string for manual weeks is stored in the group's existing `start` field. Use date-only UTC arithmetic when listing Mondays and previewing Week 2.
+
 ### Linked Hybrid workouts
 
 The optional `sharedBar` action uses a single active rotation per script project. `sharedBar_()` checks the current setup revision at creation. It stores the board, a random host key and individual codes in Script Properties behind the script lock. Each stored set holds reps, actual weight, requested weight and the ordered stack. Keep the serialized value under the Apps Script property limit. Access expires after 12 hours. The next rotation replaces the old one. Only the host receives the invitation list. Keep codes, sessions and pending cleanup out of `cfg()`.

@@ -35,6 +35,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .chips.scroll::-webkit-scrollbar{display:none}
 .chip{white-space:nowrap;padding:9px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:600;font-size:15px;color:var(--mut)}
 .chip.on{background:var(--acc);border-color:var(--acc);color:var(--accTx)}
+.chip[data-act=togWE]{white-space:normal;overflow-wrap:anywhere}
 .chip.done::after{content:" ✓"}
 input{font:inherit;font-size:16px;color:var(--tx);background:var(--card2);border:1px solid var(--line);border-radius:11px;padding:10px 12px;width:100%;min-width:0;outline:none}
 input:focus{border-color:var(--acc)}
@@ -121,6 +122,15 @@ svg.anim{display:block;height:212px;width:auto;max-width:100%;margin:auto;stroke
 .card select{min-width:0}
 .hybrid h3{margin:4px 0}
 .hybrid>.row{margin:14px 0}
+#hybridStart{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:var(--card2);text-align:left}
+#hybridStart:after{content:'▾';color:var(--acc);margin-left:4px}
+#hybridStart[aria-expanded=true]:after{content:'▴'}
+.mondays{border:1px solid var(--line);border-radius:14px;padding:5px 9px 9px}
+.mondays .row{justify-content:space-between}
+.mondays .x{width:44px;height:44px;color:var(--acc)}
+.mondays .choice{width:100%;min-height:46px;border-radius:10px;margin-top:5px;padding:8px 12px;background:var(--card2);font-weight:650}
+.mondays .choice[aria-pressed=true]{background:var(--acc);color:var(--accTx)}
+.mondays .choice span{font-weight:500;font-size:13px}
 .hybrid details{border-top:1px solid var(--line)}
 .hybrid summary{padding:13px 0;font-size:15px;font-weight:650;cursor:pointer}
 .hybrid .jump{font-size:14px;color:var(--acc);width:44px;min-height:44px}
@@ -2257,6 +2267,26 @@ function hybridPreview(){
     }).join('')}
     <p class="sm mut">Loads reflect current weights and presets. See Calendar for changes to specific dates.</p>`;
 }
+// A phone's date picker can fire change with an intermediate day. Only
+// offer complete Mondays, and keep browsing separate from the shared date.
+const nextMonday=date=>isoDay(new Date(Date.parse(date)+7*864e5));
+function mondayList(month,start){
+  const first=new Date(month);
+  first.setUTCDate(1+(8-first.getUTCDay())%7);
+  const label=date=>dayName(date,{month:'short',day:'numeric'});
+  let buttons='';
+  for(let date=isoDay(first);date.slice(0,7)===month.slice(0,7);date=nextMonday(date)){
+    buttons+=`<button class="choice row" data-act="setHybridStart" data-date="${date}" aria-pressed="${date===start}">
+      Mon, ${label(date)} <span>Week 2 · ${label(nextMonday(date))}</span></button>`;
+  }
+  return `<div class="mondays" id="startDates">
+    <div class="row"><button class="x" data-act="startMonth" data-d="-1" aria-label="Previous month">‹</button>
+    <strong aria-live="polite">${dayName(month,{month:'long',year:'numeric'})}</strong>
+    <button class="x" data-act="startMonth" data-d="1" aria-label="Next month">›</button></div>
+    ${buttons}
+    <button class="choice" data-act="setHybridStart" data-date="">Select weeks manually</button>
+  </div>`;
+}
 function hybridCard(){
   const g=grp(),installed=hybridGroup();
   if(installed&&installed!==g)return `<button class="btn ghost" data-act="pickG" data-id="${esc(installed.id)}">Open ${esc(installed.name)}</button>`;
@@ -2268,11 +2298,13 @@ function hybridCard(){
   const path='groups.'+S.groups.indexOf(g);
   return `<div class="card hybrid">
     <div class="tag">Hybrid PPL · 12 weeks</div>
-    <div class="row"><div class="grow"><label class="f" for="hybridStart">Start on a Monday</label>
-      <input id="hybridStart" type="date" data-bind="${path}.start" value="${esc(g.start)}"></div>
+    <div class="row"><div class="grow"><label class="f" for="hybridStart">Week 1 starts</label>
+      <button id="hybridStart" data-act="toggleStart" aria-expanded="${!!U.startMonth}" ${S.session?.link?'disabled':''}>
+        ${g.start?dayName(g.start,{month:'short',day:'numeric',year:'numeric'}):'Choose Monday'}</button></div>
       <div style="width:100px"><label class="f" for="deloadPct">Deload (%)</label>
       <input id="deloadPct" inputmode="decimal" data-bind="${path}.program.deloadPct" data-num value="${g.program.deloadPct??10}"></div></div>
-    <p class="sm mut">Leave the date blank to select weeks manually on Today. Weeks 6 and 12 reduce working weights by the percentage above.</p>
+    ${U.startMonth?mondayList(U.startMonth,g.start):''}
+    <p class="sm mut">${g.start?'Week 2 starts '+dayName(nextMonday(g.start),{weekday:'short',month:'short',day:'numeric',year:'numeric'})+'.':'Choose a start date or select weeks manually on Today.'} Weeks 6 and 12 reduce working weights by the percentage above.</p>
     <div id="hybridPreview">${hybridPreview()}</div>
     <p class="sm">Reach the top of the range on every set with good form at the same prescribed weight to earn an increase. Tap Edit under a day to set the increment.</p>
   </div>`;
@@ -2462,7 +2494,24 @@ const A={
   soloBar:onePhone,
   editTarget(d){document.getElementById('exercise-'+d.id)?.scrollIntoView()},
   memberMax(d){U.maxMode='member';U.maxId=d.id;A.planTab({id:'max'})},
-  planTab(d){U.plan=d.id;render();window.scrollTo(0,0)},
+  planTab(d){U.startMonth=null;U.plan=d.id;render();window.scrollTo(0,0)},
+  toggleStart(){
+    U.startMonth=U.startMonth?null:(grp().start||today()).slice(0,7)+'-01';
+    render();
+  },
+  startMonth(d){
+    const date=new Date(U.startMonth);
+    date.setUTCMonth(date.getUTCMonth()+Number(d.d),1);
+    U.startMonth=isoDay(date);render();
+  },
+  setHybridStart({date}){
+    const g=grp();
+    if(!g?.program?.hybrid||S.session?.link)return;
+    if(date!==''&&(new Date(date).getUTCDay()!==1||isoDay(new Date(date))!==date))return;
+    U.startMonth=null;U.week=null;U.previewWeek=null;U.workout=null;
+    if(g.start!==date){g.start=date;save(1)}
+    render();
+  },
   planDate(d){U.date=d.date;render()},
   planMonth(d){
     const date=new Date(U.date||today());
@@ -2483,7 +2532,7 @@ const A={
     }
     saveDay({id:workout.id,ex:ids});
   },
-  tab(d){S.tab=d.t;U.sel=null;save();render();window.scrollTo(0,0)},
+  tab(d){S.tab=d.t;U.startMonth=null;U.sel=null;save();render();window.scrollTo(0,0)},
   pickW(d){U.workout=d.id;render()},
   togP(d){const i=U.present.indexOf(d.id);i<0?U.present.push(d.id):U.present.splice(i,1);render()},
   start(){const w=S.workouts.find(x=>x.id===U.workout);if(!w)return;
@@ -2593,7 +2642,7 @@ const A={
     if(g&&g.start){U.week=w;render();return}
     if(g)g.week=w;else S.settings.week=w;save(1);render()},
   weekNow(){if(U.week){U.week=null;U.workout=null;render()}},
-  pickG(d){S.group=d.id;U.present=null;U.workout=null;U.week=null;U.previewWeek=null;save();render()},
+  pickG(d){S.group=d.id;U.startMonth=null;U.present=null;U.workout=null;U.week=null;U.previewWeek=null;save();render()},
   openG(d){U.openG=U.openG===d.id?null:d.id;render()},
   addG(){U.openG=addGroup().id;save(1);render()},
   delG(d){if(!confirm('Delete this group? People, workouts and logs are kept.'))return;S.groups=S.groups.filter(g=>g.id!==d.g);if(S.group===d.g)S.group=null;save(1);render()},
@@ -2675,10 +2724,6 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
   if(/^(workouts|groups)\./.test(t.dataset.bind))U.workout=null;
   let v=t.value.trim();
   if('num' in t.dataset){v=Math.max(0,parseFloat(v)||0);if('int' in t.dataset)v=Math.round(v)}
-  if(t.id==='hybridStart'){
-    if(v&&new Date(v).getUTCDay()!==1){t.value=grp().start||'';alert('Choose a Monday.');return}
-    U.week=null;U.previewWeek=null;
-  }
   if(t.id==='deloadPct'){v=Math.min(100,v);t.value=v}
   const k=t.dataset.bind.split('.');let o=S;for(let i=0;i<k.length-1;i++)o=o[k[i]]||(o[k[i]]={});o[k[k.length-1]]=v;
   if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.conflict=null;U.sync='';save();sync(true)}else save(1);
