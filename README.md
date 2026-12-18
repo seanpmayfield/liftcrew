@@ -86,7 +86,7 @@ Turn **No weight** on (under Workouts) for bodyweight exercises. The app then tr
 If you use crew sync, [update the existing Apps Script deployment](#updating-an-existing-sheet) first. The Weights tab may need extra columns for the 24 exercises. Reopen the app twice online on every phone before training.
 
 1. On one phone, finish any active workout and select the group whose members and presets you want. Open **Plan → Setup → Install 12-week Hybrid PPL**. This creates a separate group. If you had no groups, your original plan stays under **Everyone**. Your history and pending logs stay on the phone.
-2. Choose a Monday for week 1 or leave it blank to change weeks manually on **Today**. After syncing, select **Hybrid PPL** on the other phones. Each phone remembers its own group.
+2. Under **Week 1 starts**, tap **Choose Monday**. Use the arrows to switch months. Each row shows the Week 1 date on the left and when Week 2 begins on the right. Tap a row to set the date for the crew. To clear a date, tap it and choose **Select weeks manually**. You can then change the week on **Today**. After syncing, select **Hybrid PPL** on the other phones. Each phone remembers its own group.
 3. Open a day under **Weekly template** to check the order, targets and current loads. Use **Edit** to adjust sets, reps and the increase for that exercise. These targets belong to this group. Matching names reuse the same equipment settings, working weights and maxes across groups. Check the available plates. You can leave new weights blank until the first workout.
 
 | Day | Training |

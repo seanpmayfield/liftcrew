@@ -996,6 +996,55 @@ test('Hybrid install is optional and preserves earlier templates, exercise IDs a
   assert.equal(p.datedPlan('2026-03-10').rest,true);
 });
 
+test('Hybrid setup offers only Mondays and browsing never changes the saved start date',()=>{
+  const p=hybridPhone(),{A,U,S}=p,g=p.grp();
+  U.plan='setup';g.start='2026-12-14';S.cfgDirty=false;
+  A.toggleStart();
+  const dates=()=>Array.from(p.V.workouts().matchAll(/data-act="setHybridStart" data-date="([^"]+)"/g),m=>m[1]);
+  assert.deepEqual(dates(),['2026-12-07','2026-12-14','2026-12-21','2026-12-28']);
+  assert.match(p.V.workouts(),/Mon, Dec 14 <span>Week 2 · Dec 21/);
+  assert.doesNotMatch(p.V.workouts(),/id="hybridStart" type="date"/);
+  A.startMonth({d:'1'});
+  assert.deepEqual(dates(),['2027-01-04','2027-01-11','2027-01-18','2027-01-25']);
+  A.startMonth({d:'-1'});
+  assert.equal(U.startMonth,'2026-12-01');
+  U.startMonth='2026-06-01';
+  assert.equal(dates()[0],'2026-06-01');
+  assert.equal(dates()[4],'2026-06-29');
+  A.toggleStart();
+  for(const date of ['2026-12-18','2026-02-30','invalid'])A.setHybridStart({date});
+  S.session={link:{}};
+  assert.match(p.V.workouts(),/id="hybridStart"[^>]*disabled/);
+  A.setHybridStart({date:'2026-12-21'});
+  assert.equal(g.start,'2026-12-14');
+  assert.equal(S.cfgDirty,false);
+  assert.deepEqual(p.dialogs.alerts,[]);
+});
+
+test('One Monday selection syncs the scheduled week and can be cleared for manual weeks',async()=>{
+  const {send}=backend(),p=hybridPhone(send),other=phone(send);
+  p.S.settings.syncUrl='mock';
+  await p.sync();await other.sync();
+  other.A.pickG({id:p.grp().id});
+  p.S.tab='workouts';p.U.plan='setup';
+  p.U.week=3;p.U.previewWeek=4;p.U.workout='old';
+  p.A.toggleStart();
+  p.A.setHybridStart({date:'2026-12-14'});
+  for(const key of ['startMonth','week','previewWeek','workout'])assert.equal(p.U[key],null);
+  assert.equal(p.S.cfgDirty,true);
+  await p.sync();await other.sync();
+  assert.equal(other.grp().start,'2026-12-14');
+  const monday=other.datedPlan('2026-12-21');
+  assert.equal(monday.week,2);
+  assert.equal(monday.workout.name,'Monday — Push');
+  p.A.setHybridStart({date:''});
+  p.A.week({d:'1'});
+  assert.equal(p.wk(),2);
+  await p.sync();await other.sync();
+  assert.equal(other.grp().start,'');
+  assert.equal(other.wk(),2);
+});
+
 test('Hybrid PPL matches the four-day split across 12 weeks, including the leg swap and rest overrides',()=>{
   const p=hybridPhone(),g=p.grp(),days=p.gWorkouts();
   g.start='2026-03-02';
