@@ -8,6 +8,8 @@ const app = fs.readFileSync('index.html','utf8').split('<script>')[1].split('</s
 // In-memory Apps Script services. No network or real spreadsheet.
 class Sheet {
   rows = [];
+  notes = {};
+  formulas = {};
   columns = 26;
   getMaxColumns(){return this.columns}
   insertColumnsAfter(i,n){assert.equal(i,this.columns);this.columns+=n}
@@ -19,7 +21,11 @@ class Sheet {
   appendRow(row){this.rows.push(Array.from(row))}
   getRange(r,c,h=1,w=1){
     const cell=(i,j)=>this.rows[r-1+i]?.[c-1+j]??'';
+    const matrix=map=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>map[[r+i,c+j]]??''));
     return {
+      getNotes:()=>matrix(this.notes),
+      getFormulas:()=>matrix(this.formulas),
+      setNote:value=>{this.notes[[r,c]]=value},
       getValue:()=>cell(0,0),
       getValues:()=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>cell(i,j))),
       setValues:values=>{
@@ -37,10 +43,14 @@ class Sheet {
 
 function backend(lock={waitLock(){},releaseLock(){}}){
   const tabs={};
+  const properties=new Map();
   const book={getSheetByName:n=>tabs[n],insertSheet:n=>tabs[n]=new Sheet()};
   const ctx=vm.createContext({
     SpreadsheetApp:{getActiveSpreadsheet:()=>book,flush(){}},
     LockService:{getScriptLock:()=>lock},
+    PropertiesService:{getScriptProperties:()=>({getProperty:k=>properties.get(k)||null,
+      setProperty:(k,v)=>{assert.ok(Buffer.byteLength(v)<=9000);properties.set(k,v)}})},
+    Utilities:{getUuid:()=>require('node:crypto').randomUUID(),newBlob:s=>({getBytes:()=>Buffer.from(s)})},
     ContentService:{MimeType:{},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
     Date:{now:()=>100}
   });
@@ -50,9 +60,10 @@ function backend(lock={waitLock(){},releaseLock(){}}){
 }
 
 function phone(send,{confirm,alert}={}){
-  const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{}};
+  const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{},'#barJoin':{}};
   const ctx=vm.createContext({
-    document:{addEventListener:noop,querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},window:{addEventListener:noop},
+    document:{addEventListener:noop,querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
+    window:{addEventListener:noop,crypto:require('node:crypto').webcrypto},
     confirm,alert,location:{hostname:'localhost'},navigator:{},localStorage:{getItem:noop,setItem:noop},
     requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
@@ -62,7 +73,7 @@ function phone(send,{confirm,alert}={}){
     }
   });
   vm.runInContext(app,ctx);
-  return {fields,modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
+  return {fields,modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,barRequest,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -1035,4 +1046,244 @@ test('Hybrid sync expands the Weights grid, shares targets and merges two phones
   assert.equal(tabs.Log.rows.length,3);
   assert.deepEqual(tabs.Log.rows.slice(1).map(r=>r[5]),[100,120]);
   assert.equal(a.S.queue.length+second.S.queue.length,0);
+});
+
+// Match the workbook's layout without checking anybody's actual roster into the repo.
+function addWeek(tabs,n=1) {
+  const page=tabs['Week '+String(n).padStart(2,'0')]=new Sheet();
+  const g=page.rows=Array.from({length:36},()=>Array(14).fill(''));
+  g[2][2]='EXAMPLE B';g[2][6]='Example C';g[2][10]='  Example A ';
+  g[3]=['Exercise','Target',...Array(3).fill(['Weight','S1','S2','S3']).flat()];
+  g[4][0]='MONDAY / PUSH';g[5][0]='Barbell Bench Press';g[10][0]='Cable Crunch';
+  g[25][0]='FRIDAY / LEGS';g[31][0]='Cable Crunch';
+  return page;
+}
+
+test('Hybrid Finish puts actual loads under the right name and keeps next weights separate',async()=>{
+  const {send,tabs}=backend(),p=hybridPhone(send),page=addWeek(tabs,7);
+  const id=p.gWorkouts()[0].ex[0];
+  p.S.weights={a:{[id]:135},b:{[id]:105}};
+  beginHybrid(p,0,7);logReps(p,'a',[10,10,10]);logReps(p,'b',[9,8,7]);
+  p.U.week=9;
+  p.A.finish();
+  const retry=JSON.parse(JSON.stringify(p.S.queue));
+  p.S.settings.syncUrl='mock';await p.sync();
+  assert.equal(p.S.weekNotice,undefined);
+  assert.deepEqual(page.rows[5].slice(2),[105,9,8,7,'','','','',135,10,10,10]);
+  assert.equal(tabs.Weights.rows[1][tabs.Weights.rows[0].indexOf('Barbell Bench Press')],140);
+  assert.equal(send({action:'logV2',rows:retry}).weekNotice,'');
+  assert.equal(tabs.Log.rows.length,3);
+  assert.equal(tabs['Week 09'],undefined);
+});
+
+test('Weekly results distinguish the same exercise on two days, exact retries, mixed loads and manual overrides',()=>{
+  const {send,tabs}=backend(),page=addWeek(tabs);
+  function row(session,day='Monday',weight=60,sets=[12]){
+    return {id:session+'-id-a',date:'2026-01-05',person:'Example A',workout:'Practice',exercise:'Cable Crunch',
+      weight,sets,unit:'lb',hybrid:{week:1,day,session}};
+  }
+  const log=(...rows)=>send({action:'logV2',rows});
+  const a=row('first'),b={...a,id:a.id+'-2',weight:65,sets:[11,10]};
+  assert.equal(log(a,b,row('legs','Friday',70,[8,7,6])).weekNotice,'');
+  assert.deepEqual(page.rows[10].slice(10),['60 / 65',12,11,10]);
+  assert.deepEqual(page.rows[31].slice(10),[70,8,7,6]);
+  const next=row('second','Monday',75,[12,12,12,11]);
+  assert.match(log(next).weekNotice,/three sets/);
+  assert.equal(tabs.Log.rows[4][11],11);
+  log(a,b);
+  assert.deepEqual(page.rows[10].slice(10),[75,12,12,12]);
+  page.rows[10][11]=3;
+  assert.match(log(row('third')).weekNotice,/existing/);
+  assert.equal(page.rows[10][11],3);
+  page.formulas['32,4']='=IF(1,"","")';
+  assert.match(log({...row('fourth','Friday'),person:'Example B'}).weekNotice,/existing/);
+  assert.equal(page.rows[31][2],'');
+  assert.match(log({...row('more'),person:'Nobody'}).weekNotice,/names/);
+  const old=row('legacy');delete old.hybrid;
+  assert.ok(log(old).ok);
+  assert.equal(tabs.Log.rows.length,9);
+  assert.deepEqual(Object.keys(tabs).sort(),['Log','Week 01']);
+});
+
+async function linkedCrew(week=7,weights=[140,110,120]){
+  const {send,tabs}=backend(),alerts=[],people=['a','b','c'];
+  const page=addWeek(tabs,week),network={offline:false};
+  const device=()=>phone(data=>{
+    if(network.offline)throw Error('offline');
+    return send(data);
+  },{confirm:()=>true,alert:m=>alerts.push(m)});
+  const a=device(),b=device(),c=device();
+  a.S.people=people.map(id=>({id,name:'Example '+id.toUpperCase()}));
+  a.A.hybrid();
+  const id=a.gWorkouts()[0].ex[0];
+  if(weights)a.S.weights=Object.fromEntries(people.map((p,i)=>[p,{[id]:weights[i]}]));
+  a.save(1);await a.sync();
+  a.U.week=week;a.U.workout=a.gWorkouts()[0].id;a.U.present=people;
+  a.A.start();
+  await a.A.startBar();
+  assert.ok(a.S.session.link?.host,alerts.join());
+  for (const [i,p] of [b,c].entries()){
+    await p.sync();
+    p.fields['#barJoin'].value=a.S.session.link.codes[i+1].toLowerCase();
+    await p.A.joinBar();
+    assert.equal(p.S.session?.link?.me,people[i+1],alerts.join());
+    assert.equal(p.S.session.link.codes,undefined);
+    assert.equal(p.S.session.week,week);
+  }
+  return {a,b,c,id,tabs,page,send,alerts,network};
+}
+async function linkedReps(p,pid,j,n){
+  p.A.set({pid,j});
+  assert.equal(p.U.reps?.pid,pid);
+  p.fields['#rIn'].value=n;
+  assert.ok(await p.A.rDone(),p.U.barError);
+}
+async function linkedWeight(p,pid,n){
+  p.A.wEdit({pid});
+  p.fields['#wIn'].value=String(n);
+  assert.ok(await p.A.wDone(),p.U.barError);
+}
+
+test('Three linked phones rotate heaviest first, host finishes once and each lifter progresses independently',async()=>{
+  const {a,b,c,id,send,tabs,page,alerts}=await linkedCrew();
+  const host=a.S.session.link;
+  for(const secret of [host.key,...host.codes])assert.ok(!send().config.includes(secret));
+  assert.deepEqual(Array.from(a.rowsFor(a.S.exercises.find(x=>x.id===id)).rows,r=>r.pid),['a','c','b']);
+  assert.match(c.vSession(),/Load 25 \+ 5 \+ 2.5 \+ 5 \+ 10 per side/);
+  for(let j=0;j<3;j++){
+    for(const [pid,p,n] of [['a',a,10],['c',c,8],['b',b,10]]){
+      await p.barRequest();
+      await linkedReps(p,pid,j,n);
+    }
+  }
+  // A guest's last set arrived before the host pressed Finish. Require review first.
+  await a.A.finish();
+  assert.ok(a.S.session);assert.match(a.U.barError,/another phone/);
+  assert.equal(tabs.Log,undefined);
+  await a.A.finish();
+  assert.equal(a.S.session,null);
+  assert.equal(a.S.history.length,1);
+  assert.equal(a.S.queue.length,0);
+  assert.deepEqual(alerts,[]);
+  assert.equal(tabs.Log.rows.length,4);
+  assert.deepEqual(page.rows[5].slice(2),[110,10,10,10,120,8,8,8,140,10,10,10]);
+  const next=JSON.parse(send().config).weights;
+  assert.deepEqual([next.a[id],next.b[id],next.c[id]],[145,115,120]);
+  for(const p of [b,c]){
+    await p.barRequest();
+    assert.equal(p.S.session,null);
+    assert.equal(p.S.history.length+p.S.queue.length,0);
+  }
+  assert.equal(tabs.Log.rows.length,4);
+});
+
+test('A shared rotation protects seats, rejects out-of-turn and stale submissions, and allows corrections',async()=>{
+  const {a,b,c,id,send}=await linkedCrew();
+  const submit=extra=>send({action:'sharedBar',key:c.S.session.link.key,op:'reps',revision:1,
+    pid:'c',exercise:id,index:0,stack:[25,5,2.5,5],actual:120,reps:8,...extra});
+  assert.equal(submit({key:'000000000000'}).ok,false);
+  assert.equal(submit({pid:'a'}).ok,false);
+  assert.equal(submit({op:'close'}).ok,false);
+  assert.equal(submit({op:'select'}).ok,false);
+  assert.equal(submit({op:'weight',pid:'b',weight:105}).ok,false);
+  assert.match(submit().error,/turn/);
+  c.A.wEdit({pid:'a'});assert.ok(!c.U.sheet);
+  await linkedReps(a,'a',0,10);
+  const retry=submit();
+  assert.equal(retry.updated,false);assert.equal(retry.codes,undefined);
+  assert.equal(retry.board.moves[0].sets[2].length,0);
+  await c.barRequest();
+  await linkedReps(c,'c',0,8);
+  const stale=submit({revision:2});
+  assert.equal(stale.updated,false);
+  assert.equal(stale.board.moves[0].sets[2].length,1);
+  await linkedReps(c,'c',0,9);
+  c.A.set({pid:'c',j:0});await c.A.rClear();
+  await a.barRequest();
+  assert.equal(a.S.session.sets[id].c.length,0);
+  const second=a.S.session.ex[1];
+  await a.A.exSel({id:second});
+  await b.barRequest();
+  assert.equal(b.S.session.cur,second);
+});
+
+test('Day one accepts each starting weight on its own phone and preserves logged loads through offline Finish',async()=>{
+  const {a,b,c,id,send,tabs,page,network,alerts}=await linkedCrew(1,null);
+  await linkedWeight(a,'a',135);
+  a.A.set({pid:'a',j:0});assert.match(alerts.pop(),/weight/);
+  // Both guests still have the original blank board.
+  await Promise.all([linkedWeight(b,'b',95),linkedWeight(c,'c',115)]);
+  const stale=send({action:'sharedBar',op:'weight',key:b.S.session.link.key,exercise:id,
+    revision:1,pid:'b',initial:true,weight:90});
+  assert.equal(stale.updated,false);
+  assert.equal(stale.board.moves[0].weights[1],95);
+  await a.barRequest();
+  await linkedReps(a,'a',0,9);
+  await c.barRequest();await linkedReps(c,'c',0,8);
+  await a.barRequest();await linkedWeight(a,'a',140);
+  network.offline=true;
+  await a.A.finish();
+  assert.ok(a.S.session.link);assert.match(a.U.barError,/offline/);
+  await a.A.soloBar();
+  assert.ok(!a.S.session.link&&a.S.retireBar);
+  await a.A.finish();
+  assert.equal(a.S.queue.length,2);
+  assert.equal(tabs.Log,undefined);
+  network.offline=false;
+  await a.sync();await a.sync();
+  assert.equal(a.S.retireBar,undefined);
+  assert.equal(a.S.queue.length,0);
+  assert.equal(tabs.Log.rows.length,3);
+  assert.equal(page.rows[5][10],135);
+  assert.equal(page.rows[5][6],115);
+  const weights=JSON.parse(send().config).weights;
+  assert.deepEqual([weights.a[id],weights.b[id],weights.c[id]],[140,95,115]);
+  await c.barRequest();
+  assert.equal(c.S.session,null);
+});
+
+test('Linked deload changes do not overwrite normal weights',async()=>{
+  const {a,b,id,send}=await linkedCrew(6,[150,100,125]);
+  await linkedWeight(b,'b',85);
+  await a.barRequest();
+  await linkedReps(a,'a',0,9);
+  await a.A.finish();
+  assert.equal(a.S.history[0].rows[0].weight,135);
+  assert.equal(JSON.parse(send().config).weights.b[id],100);
+});
+
+test('A full three-lifter workout fits in one shared rotation and records all six exercises',async()=>{
+  const {a,b,c,tabs,page,send}=await linkedCrew(1);
+  const moves=a.S.session.ex;
+  assert.equal(moves.length,6);
+  const devices={a,b,c};
+  for(const [i,id] of moves.entries()){
+    await a.barRequest();
+    if(i)await a.A.exSel({id});
+    const ex=a.S.exercises.find(x=>x.id===id);
+    page.rows[5+i][0]=ex.name;
+    if(i){
+      for(const [pid,p] of Object.entries(devices)){
+        await p.barRequest();
+        await linkedWeight(p,pid,{a:135,b:95,c:115}[pid]);
+      }
+    }
+    for(let j=0;j<3;j++)for(const pid of ['a','c','b']){
+      const p=devices[pid];
+      await p.barRequest();
+      await linkedReps(p,pid,j,8);
+    }
+  }
+  const firstKey=a.S.session.link.key;
+  await a.barRequest();await a.A.finish();
+  assert.equal(a.S.history[0].rows.length,18);
+  assert.equal(tabs.Log.rows.length,19);
+  assert.equal(a.S.weekNotice,undefined);
+  assert.deepEqual(page.rows[10].slice(2),[95,8,8,8,115,8,8,8,135,8,8,8]);
+  a.S.tab='today';a.A.start();await a.A.startBar();
+  assert.ok(a.S.session.link?.host);
+  send({action:'sharedBar',op:'retire',key:firstKey});
+  const current=send({action:'sharedBar',op:'read',key:a.S.session.link.key});
+  assert.equal(current.board.closed,false);
+  assert.equal(send({action:'sharedBar',op:'read',key:firstKey}).ok,false);
 });

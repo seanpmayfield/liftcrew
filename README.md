@@ -48,7 +48,7 @@ The sheet gets three tabs:
 - **Weights**: a readable grid of everyone's working weights. The app rewrites this tab, so change weights in the app, not here.
 - **Config**: the app's saved setup. Leave it alone.
 
-Anyone who has the web app link can add rows, so share it only with the crew.
+Anyone with the web app link can read or change the shared setup and add log rows. A link embedded in a public site is visible to visitors. Keep sensitive information out of that setup. The trainer PIN and workout invitation codes do not restrict access to the spreadsheet API.
 
 ## Updating an existing sheet
 
@@ -87,7 +87,7 @@ If you use crew sync, [update the existing Apps Script deployment](#updating-an-
 
 1. On one trainer phone, finish any active workout and select the group whose members and presets you want. Open **Plan → Setup → Install 12-week Hybrid PPL**. This creates a separate group. If you had no groups, your original plan stays under **Everyone**. Your history and pending logs stay on the phone.
 2. Choose a Monday for week 1 or leave it blank to change weeks manually on **Today**. After syncing, select **Hybrid PPL** on the other phones. Each phone remembers its own group.
-3. Open a day under **Weekly template** to check the order, targets and current loads. Use **Edit** to adjust sets, reps and the increase for that exercise. These targets belong to this group. Matching names reuse the same equipment settings, working weights and maxes across groups. Check plate math and set starting weights under **Crew** before training.
+3. Open a day under **Weekly template** to check the order, targets and current loads. Use **Edit** to adjust sets, reps and the increase for that exercise. These targets belong to this group. Matching names reuse the same equipment settings, working weights and maxes across groups. Check the available plates. You can leave new weights blank until the first workout.
 
 | Day | Training |
 | --- | --- |
@@ -97,9 +97,27 @@ If you use crew sync, [update the existing Apps Script deployment](#updating-an-
 | Friday | Legs, starting with Hack Squat in weeks 1–6 and Leg Press in weeks 7–12 |
 | Thursday, Saturday and Sunday | Rest, with the option to train or change a date on Calendar |
 
-One tap logs the middle of the range. Tap again to record your actual reps. **Finish** shows each earned increase before you confirm. Reach the top of the range with good form on every set at the same prescribed weight. For 3 × 6–10, 10/10/10 qualifies and 10/10/9 does not. Partial, mixed-weight, bodyweight and approximate loads earn no increase. The default step is 5 lb or 2.5 kg. Set it to 0 to disable increases.
+On one phone, a tap logs the middle of the range. Tap again to record your actual reps. **Finish** shows each earned increase before you confirm. Reach the top of the range with good form on every set at the same prescribed weight. For 3 × 6–10, 10/10/10 qualifies and 10/10/9 does not. Partial, mixed-weight, bodyweight and approximate loads earn no increase. The default step is 5 lb or 2.5 kg. Set it to 0 to disable increases.
 
 Each lifter progresses independently on the next use of that exercise, including Cable Crunch on Monday and Friday. Hybrid PPL uses working weights and leaves 1-rep max estimates alone. Weeks 6 and 12 reduce loads by 10% by default, adjustable in Setup. Changes made in a deload workout last only for that session. Ordinary working weights resume afterward.
+
+### Use one bar with several phones
+
+Update the Apps Script on the intended workout sheet first. Check **Settings → Crew sync → Advanced connection settings** on each unlocked phone. The site has a default connection. Installing Hybrid PPL leaves that address unchanged. All participants need the same synced crew and an internet connection for live turns.
+
+1. On the host phone, choose the Hybrid PPL week, workout and people on **Today**. Tap **Start workout → Link phones** before logging any sets. Give each other lifter only their own 12-character code. Tap **Codes** to hide the list.
+2. On each other phone, open **Today → Join a shared workout**, enter the code and tap **Join**. One workout can be open per script at a time. Codes expire after 12 hours or when the workout ends.
+3. Tap **+ Add weight** beside your name for each new exercise. Enter the total including the bar. For plated lifts, wait for all starting weights. Follow **Up now** and check the plates on each side, including the return to the heaviest lifter. If the exact load is unavailable, check the displayed weight before lifting.
+4. Tap your set, enter reps and tap **Save reps**. Allow a few seconds for the next turn to appear. The host can log for anyone and chooses the next exercise. If the app reports a change from another phone, review the latest sets before trying again.
+5. The host taps **Finish** once for everyone. The host phone keeps the local history and sends results to the spreadsheet. **Leave** on another phone only disconnects that phone.
+
+If reception drops, pause until the phones reconnect or have everyone stop entering sets. The host can select **One phone**, check the last confirmed entries against the crew’s recollection and add anything missing. Continue and finish offline on that phone. It will retry the upload when connected. Starting and finishing on one phone also works without linking.
+
+### See results in the workbook
+
+Use the Hybrid PPL Google Sheets template with the existing **Week 01** through **Week 12** tabs. Match each unique name in **Crew** to the headings in C3, G3 and K3. Keep the day headings, exercise names and Weight/S1/S2/S3 columns in place. Tab order does not matter.
+
+After **Finish**, the weekly page shows the actual load and first three sets under each name. Multiple loads are separated by a slash. The **Log** tab keeps every set, with a separate row for each change of weight. **Weights** shows the next working weights. A later workout for the same week and exercise can refresh cells previously filled by the app. The app leaves formulas and manual changes in place. If the weekly layout or names do not match, check the notice on the host phone’s **Log** screen. Missing weekly tabs are never created automatically.
 
 ## Trainer planner
 
