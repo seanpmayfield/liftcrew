@@ -1,5 +1,6 @@
 // Barbell Math: paste this whole file into the Google Sheet's script editor
-// (Extensions > Apps Script), then Deploy > New deployment > Web app.
+// (Extensions > Apps Script). For an existing web app use Deploy > Manage
+// deployments > Edit > New version to keep the connection on every phone.
 // See README.md for the full steps.
 
 const LOG = 'Log', CFG = 'Config', WTS = 'Weights';
@@ -27,7 +28,7 @@ function readConfig_() {
   if (last > 1) {
     config = sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]).slice(1)).join('');
   }
-  return { ok: true, version: 2, ts, config };
+  return { ok: true, version: 2, setControls: true, ts, config };
 }
 
 function doPost(e) {
@@ -69,9 +70,19 @@ function locked_(run) {
   }
 }
 
+// Keep holes for skipped turns without putting a fake zero in the workout log.
+function setSlots_(row) {
+  const reps = row.sets || [], slots = row.slots;
+  if (!Array.isArray(slots) || slots.length!==reps.length ||
+      !slots.every((j,i)=>Number.isInteger(j) && j>=0 && j<500 && (!i || j>slots[i-1]))) return reps;
+  const result = [];
+  reps.forEach((r,i)=>result[slots[i]]=r);
+  return result;
+}
+
 function saveLog_(rows) {
   const sh = sheet_(LOG);
-  const width = rows.reduce((n, r) => Math.max(n, (r.sets || []).length), INITIAL_SETS);
+  const width = rows.reduce((n, r) => Math.max(n, setSlots_(r).length), INITIAL_SETS);
   const columns = sh.getMaxColumns();
   if (8 + width > columns) sh.insertColumnsAfter(columns, 8 + width - columns);
   if (sh.getLastRow() === 0) {
@@ -97,7 +108,8 @@ function saveLog_(rows) {
     seen.set(r.id, last + add.length + 1);
     const sets = r.sets || [];
     const line = [r.id, r.date, r.workout, r.person, r.exercise, r.weight, r.unit, sets.reduce((a, b) => a + b, 0)];
-    for (let i = 0; i < width; i++) line.push(i < sets.length ? sets[i] : '');
+    const cells = setSlots_(r);
+    for (let i = 0; i < width; i++) line.push(cells[i]??'');
     add.push(line);
   });
   if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
@@ -174,7 +186,7 @@ function fillWeeks_(rows, positions) {
       groups.set(key,entry);
     }
     entry.position = Math.max(entry.position,position);
-    entry.segments.push({position,weight:r.weight,sets:r.sets});
+    entry.segments.push({position,weight:r.weight,sets:r.sets,slots:r.slots});
   }
   for (const {name,page,row,col,date,position,segments} of groups.values()) {
     const present = page.grid[row].slice(col,col+4);
@@ -190,9 +202,13 @@ function fillWeeks_(rows, positions) {
     }
     if (last && (date<last.date || date===last.date && position<=last.position)) continue;
     segments.sort((a,b)=>a.position-b.position);
-    const reps = segments.flatMap(x=>x.sets);
+    const reps = [];
+    for (const part of segments) {
+      if (!part.slots) reps.push(...part.sets);
+      else setSlots_(part).forEach((r,j)=>reps[j]=r);
+    }
     const values = [segments.length===1?segments[0].weight:segments.map(x=>x.weight).join(' / '),
-      reps[0],reps[1]??'',reps[2]??''];
+      reps[0]??'',reps[1]??'',reps[2]??''];
     if (reps.length>3) warnings.add('Only the first three sets fit in '+name);
     page.sh.getRange(row+1,col+1,1,4).setValues([values]);
     page.sh.getRange(row+1,col+1).setNote(tag+JSON.stringify({date,position,values}));
@@ -222,7 +238,12 @@ function sharedBar_(d) {
   }
   const validWeight=w=>Number.isFinite(w) && w>=0 && w<=10000;
   function persist(room) {
-    const data=JSON.stringify(room);
+    let data=JSON.stringify(room);
+    // Previous results are optional. Preserve space for actual sets first.
+    if (room.previous && Utilities.newBlob(data).getBytes().length>8800) {
+      delete room.previous;
+      data=JSON.stringify(room);
+    }
     if (Utilities.newBlob(data).getBytes().length>8800)
       return fail('The rotation is too large. Continue on the host phone.');
     store.setProperty(key,data);
@@ -230,7 +251,8 @@ function sharedBar_(d) {
   }
   function view(room,updated) {
     const owns=room.host===d.key;
-    return {ok:true,updated,board:room.board,seat:owns?-1:seat,...(owns?{codes:room.codes}:{})};
+    return {ok:true,updated,board:room.board,seat:owns?-1:seat,...(owns?{codes:room.codes}:{}),
+      ...(!owns && d.previous===true && !room.board.closed?{previous:room.previous}:{})};
   }
   if (d.op==='start') {
     if (host) return view(saved,true); // response lost on creation
@@ -258,7 +280,10 @@ function sharedBar_(d) {
     const board={revision:1,ts:cfg.ts,group:g.id,workout:w.id,week:d.week,date:d.date,
       present:ids,cur:d.cur,moves,closed:false};
     const codes=ids.map(()=>Utilities.getUuid().replace(/-/g,'').slice(0,12).toUpperCase());
-    return persist({host:d.key,codes,board,until:Date.now()+12*3600000});
+    // Older hosts cannot distinguish skipped turns from completed sets.
+    if (d.setControls===true) board.setControls=true;
+    const previous=board.setControls && Array.isArray(d.previous)?d.previous:undefined;
+    return persist({host:d.key,codes,board,previous,until:Date.now()+12*3600000});
   }
   if (!host && seat<0) return fail('The code is invalid or the workout expired.');
   const board=saved.board;
@@ -268,7 +293,7 @@ function sharedBar_(d) {
   // fill a still-blank weight before the first set, never replace another edit.
   const initial=d.op==='weight' && d.initial===true && d.exercise===board.cur &&
     Number.isInteger(d.revision) && d.revision>0 && d.revision<board.revision &&
-    move.weights[board.present.indexOf(d.pid)]===0 && !move.sets.some(a=>a.length);
+    move.weights[board.present.indexOf(d.pid)]===0 && !move.sets.some(a=>a.some(entry=>entry[0]!==null));
   if (d.revision!==board.revision && !initial) return view(saved,false);
   if (d.op==='close' && host) {
     board.closed=true;
@@ -278,13 +303,31 @@ function sharedBar_(d) {
     const i=board.present.indexOf(d.pid), j=d.index;
     if (i<0 || !host && i!==seat || move.id!==d.exercise) return fail('Use your own lifter and the current exercise.');
     const sets=move.sets[i];
-    if (d.op==='weight' && validWeight(d.weight) && (d.weight || move.bar===null)) {
+    if (board.setControls && d.op==='skip') {
+      if (!['set','exercise','workout'].includes(d.scope) || j!==sets.length ||
+          (j>=move.limit && d.scope!=='workout')) return fail('Check the set to skip.');
+      for (const m of d.scope==='workout'?board.moves:[move]) {
+        const end=d.scope==='set'?j+1:m.limit;
+        if (end>500) return fail('Check the number of sets.');
+        while (m.sets[i].length<end) m.sets[i].push([null,0,0,[]]);
+      }
+    } else if (d.op==='weight' && validWeight(d.weight) && (d.weight || move.bar===null)) {
       move.weights[i]=d.weight;
     } else if (!Number.isInteger(j) || j<0 || j>=move.limit || j>sets.length) {
       return fail('Check the set number.');
     } else if (d.op==='clear' && j<sets.length) {
-      sets.splice(j,1);
+      const skipped=sets[j][0]===null;
+      if (skipped && sets.slice(j).every(x=>x[0]===null)) sets.splice(j);
+      else sets.splice(j,1);
+      if (!skipped) move.last=null;
+    } else if (board.setControls && d.op==='correct' && j<sets.length && sets[j][0]!==null &&
+               Number.isInteger(d.reps) && d.reps>=0 && d.reps<=999 && validWeight(d.actual) &&
+               (move.bar===null || d.actual>=move.bar)) {
+      // A correction changes only this set. The original target stays intact.
+      sets[j]=[d.reps,d.actual,sets[j][2],[]];
+      move.last=null;
     } else if (d.op==='reps' && Number.isInteger(d.reps) && d.reps>=0 && d.reps<=999) {
+      if (j<sets.length && sets[j][0]===null) return fail('Undo the skip first.');
       if (j<sets.length) sets[j][0]=d.reps;
       else {
         // Same order as plan(): heaviest first, reversing ties on plated exercises.
@@ -292,11 +335,13 @@ function sharedBar_(d) {
           (move.bar===null?a-b:b-a));
         const min=Math.min(...move.sets.map(s=>s.length));
         if (order.find(k=>move.sets[k].length===min)!==i) return fail('Wait for your turn.');
-        if (move.bar!==null && move.weights.some(w=>!w)) return fail('Enter all working weights first.');
+        if (move.bar!==null && move.weights.some((w,k)=>!w && move.sets[k].length===min))
+          return fail('Enter working weights for this round first.');
         if (!Array.isArray(d.stack) || d.stack.length>100 || !d.stack.every(validWeight)) return fail('Check the plates.');
         const actual=move.bar===null?move.weights[i]:move.bar+2*d.stack.reduce((a,b)=>a+b,0);
         if (actual!==d.actual) return fail('Refresh and check the load.');
         sets.push([d.reps,actual,move.weights[i],d.stack]);
+        if (board.setControls && move.bar!==null) move.last=d.stack;
       }
     } else return fail('Check the set or weight.');
   }

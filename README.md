@@ -54,6 +54,8 @@ Anyone with the web app link can read or change the shared setup and add log row
 
 Update the script to enable all sync features. In **Extensions > Apps Script**, replace the script with the current `google-sheet-script.gs` and save. Go to **Deploy > Manage deployments**, edit the existing web app, choose **New version** and deploy. Keep the same URL. After the site updates, reopen the app twice online on each phone.
 
+Do this between workouts. Start a fresh linked workout to use skips and correct the weight of a saved set. With an older deployment you can still change working weights and reps. If a skipped set leaves a gap before another set, the phone holds those results until the updated script can put them in the right columns. Tap **Log → Sync now** after the update.
+
 With the original script, rows of up to eight sets still sync. Longer rows and setup changes stay on the phone until the script is updated. Older app versions can send logs but cannot replace shared setup after the script upgrade. The Log tab adds columns for workouts longer than eight sets. Previously omitted sets are not restored automatically.
 
 ## When setups differ
@@ -76,11 +78,15 @@ The name choice helps prevent accidental edits. It provides no account authentic
 
 ## Using it at the gym
 
-1. **Today**: pick the workout, tap who is here, Start.
+1. On **Today**, pick the workout, select who is here and tap **Start workout**.
 2. The top card shows who is up, the bar, and what to pull or add.
-3. Tap a circle to log a set at the target reps. Tap it again to lower the count.
-4. Tap any weight to change it. The change is saved for next time.
-5. Switch exercises with the chips at the top. **Finish** saves the workout to the Log.
+3. Check **Last time** for the most recent weights and reps available for this lifter and exercise. **Today** shows the sets so far.
+4. Tap your weight to change it for upcoming sets. On one phone, tap a circle to log the planned reps. On linked phones, enter your reps and tap **Save reps**.
+5. To fix a completed set, tap its filled circle, edit the weight or reps and tap **Save set**. Earlier sets keep their own weights.
+6. Tap **Skip…** to skip your next set, the rest of that exercise or the rest of the workout. If your current exercise is complete, use **Done early?** to skip your remaining exercises. Tap a dashed circle to undo a skip. A skipped turn leaves a blank in the sheet and prevents an automatic increase for that exercise. You can still record a genuine zero.
+7. Switch exercises with the chips at the top. **Finish** saves the workout to the Log.
+
+**Last time** uses results recorded on this phone and any previous results the host shared when you joined. It can be empty on a new phone. LiftCrew does not download the spreadsheet’s full Log.
 
 ## Suggested weights
 
@@ -122,6 +128,8 @@ Update the Apps Script on the intended workout sheet first. Check **Settings →
 3. Tap **+ Add weight** beside your name for each new exercise. Enter the total including the bar. For plated lifts, wait for all starting weights. Follow **Up now** and check the plates on each side, including the return to the heaviest lifter. If the exact load is unavailable, check the displayed weight before lifting.
 4. Tap your set, enter reps and tap **Save reps**. Allow a few seconds for the next turn to appear. The host chooses the next exercise. A host using a shared phone can log for anyone. If the app reports a change from another phone, review the latest sets before trying again.
 5. The host taps **Finish** once for everyone. The host phone keeps the local history and sends results to the spreadsheet. **Leave** on another phone only disconnects that phone.
+
+Choose a host who can stay until the end. A guest leaving early should choose **Skip rest of workout**, wait for the dashes to appear and then tap **Leave**. The next lifter can continue and the host will save the completed sets. If the host stops lifting, the host phone still needs to switch exercises and finish.
 
 If reception drops, pause until the phones reconnect or have everyone stop entering sets. The host can select **One phone**, check the last confirmed entries against the crew’s recollection and add anything missing. Continue and finish offline on that phone. It will retry the upload when connected. Starting and finishing on one phone also works without linking.
 
