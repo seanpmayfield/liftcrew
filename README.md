@@ -38,7 +38,7 @@ The crew's sheet link is now built into the app (`SHEET_URL` near the top of the
 2. Extensions > Apps Script. Delete what is there and paste in all of `google-sheet-script.gs`. Save.
 3. Deploy > New deployment > type **Web app**. Set "Execute as" to **Me** and "Who has access" to **Anyone**. Deploy and approve the permission prompt.
 4. Copy the web app link (it ends in `/exec`).
-5. The hosted app connects automatically. For a custom deployment, unlock trainer mode and paste the link in **Settings > Crew sync > Advanced connection settings**.
+5. The hosted app connects automatically. For a custom deployment, paste the link in **Settings > Crew sync > Advanced connection settings**.
 
 The first phone to connect uploads its names, weights and workouts. Every phone that connects after that downloads them, so set up the crew on one phone first.
 
@@ -48,7 +48,7 @@ The sheet gets three tabs:
 - **Weights**: a readable grid of everyone's working weights. The app rewrites this tab, so change weights in the app, not here.
 - **Config**: the app's saved setup. Leave it alone.
 
-Anyone with the web app link can read or change the shared setup and add log rows. A link embedded in a public site is visible to visitors. Keep sensitive information out of that setup. The trainer PIN and workout invitation codes do not restrict access to the spreadsheet API.
+Anyone with the web app link can read or change the shared setup and add log rows. A link embedded in a public site is visible to visitors. Keep sensitive information out of that setup. Workout invitation codes only control access to an active rotation.
 
 ## Updating an existing sheet
 
@@ -85,7 +85,7 @@ Turn **No weight** on (under Workouts) for bodyweight exercises. The app then tr
 
 If you use crew sync, [update the existing Apps Script deployment](#updating-an-existing-sheet) first. The Weights tab may need extra columns for the 24 exercises. Reopen the app twice online on every phone before training.
 
-1. On one trainer phone, finish any active workout and select the group whose members and presets you want. Open **Plan → Setup → Install 12-week Hybrid PPL**. This creates a separate group. If you had no groups, your original plan stays under **Everyone**. Your history and pending logs stay on the phone.
+1. On one phone, finish any active workout and select the group whose members and presets you want. Open **Plan → Setup → Install 12-week Hybrid PPL**. This creates a separate group. If you had no groups, your original plan stays under **Everyone**. Your history and pending logs stay on the phone.
 2. Choose a Monday for week 1 or leave it blank to change weeks manually on **Today**. After syncing, select **Hybrid PPL** on the other phones. Each phone remembers its own group.
 3. Open a day under **Weekly template** to check the order, targets and current loads. Use **Edit** to adjust sets, reps and the increase for that exercise. These targets belong to this group. Matching names reuse the same equipment settings, working weights and maxes across groups. Check the available plates. You can leave new weights blank until the first workout.
 
@@ -103,7 +103,7 @@ Each lifter progresses independently on the next use of that exercise, including
 
 ### Use one bar with several phones
 
-Update the Apps Script on the intended workout sheet first. Check **Settings → Crew sync → Advanced connection settings** on each unlocked phone. The site has a default connection. Installing Hybrid PPL leaves that address unchanged. All participants need the same synced crew and an internet connection for live turns.
+Update the Apps Script on the intended workout sheet first. Check **Settings → Crew sync → Advanced connection settings** on each phone. The site has a default connection. Installing Hybrid PPL leaves that address unchanged. All participants need the same synced crew and an internet connection for live turns.
 
 1. On the host phone, choose the Hybrid PPL week, workout and people on **Today**. Tap **Start workout → Link phones** before logging any sets. Give each other lifter only their own 12-character code. Tap **Codes** to hide the list.
 2. On each other phone, open **Today → Join a shared workout**, enter the code and tap **Join**. One workout can be open per script at a time. Codes expire after 12 hours or when the workout ends.
@@ -129,9 +129,9 @@ Open **Plan** and choose a group at the top. This also selects the group on Toda
 
 Under **Crew**, open a member and choose **Exercise model**. The male and female models share the same exercises and weight calculations. Existing members keep the original model until changed.
 
-## Trainer mode and groups
+## Shared editing and groups
 
-Under **Settings > Trainer**, set a PIN. After that only a phone unlocked with the PIN can change groups, workouts, exercises, plates and the crew list. Everyone can still log workouts and change their own weights. The PIN prevents accidental changes; it is not strong security.
+Everyone using LiftCrew can edit the plan, crew, one-rep maxes and plate inventory without a PIN. Edits sync across the crew. Coordinate changes before editing shared workouts.
 
 Under **Plan > Setup > Groups**, the trainer can create groups. Each group has its own people, workouts, program weeks and preset weights. The first group starts with everyone and the current plan.
 

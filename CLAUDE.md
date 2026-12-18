@@ -79,23 +79,23 @@ Rep targets are a range: `reps` is the low end and optional `top` the high end (
 
 ## Sync controls
 
-Log and Settings use syncCard() for pending changes, connection status and manual retry. Keep the sync address inside the collapsed trainer-only advanced settings. Conflict choices affect the whole crew configuration. Keep both confirmations and the version checks.
+Log and Settings use syncCard() for pending changes, connection status and manual retry. Keep the sync address inside the collapsed advanced settings. Conflict choices affect the whole crew configuration. Keep both confirmations and the version checks.
 
 ## Trainer planner
 
-Plan opens on Calendar. Keep Calendar, 1-rep maxes and Setup behind the existing trainer lock. The max editor binds to orm directly. Optional people[].model controls the session athlete only. A missing value uses the original model. Female geometry uses signed XYZ offsets sampled from MakeHuman female targets in the same vertex order as the original body, scaled by 135. Hair is attached to the head transform.
+Plan opens on Calendar. Calendar, 1-rep maxes and Setup are open to all members. The max editor binds to orm directly. Optional people[].model controls the session athlete only. A missing value uses the original model. Female geometry uses signed XYZ offsets sampled from MakeHuman female targets in the same vertex order as the original body, scaled by 135. Hair is attached to the head transform.
 
 Workout weekday is optional (Sunday 0, Saturday 6, unscheduled -1). datedPlan resolves one default workout per day. Group schedule or the ungrouped S.schedule holds optional YYYY-MM-DD entries with rest:true or a workout id and optional ordered ex array. Preserve absent keys for legacy sync comparisons. Calendar previews and session starts share loadPlan and suggest. Changes to an individual date must never modify a workout template or the current session.
 
-## Groups and trainer mode
+## Groups and shared editing
 
 - `S.groups` is an optional list of `{id, name, people, workouts, program, week, start, presets}`. `S.group` (local to the phone, not shared) is the selected group. `grp()`, `gPeople()`, `gWorkouts()`, `gProgram()` and `pweek()` return the active view and fall back to the whole crew and `S.program` when there are no groups. Use them instead of reading `S.people`, `S.workouts` or `S.program` directly on the start screen and when starting a workout.
 - The first group created copies everyone, every workout and the current program.
-- `wk()` is the week being viewed (`U.week`), else the week by date from the group's `start`, else the stored week. With a start date or a locked plan the arrows only change `U.week`.
+- `wk()` is the week being viewed (`U.week`), else the week by date from the group's `start`, else the stored week. With a start date the arrows only change `U.week`.
 - A program week may carry `pct`, the share of each lifter's one-rep max to load; empty means the reps-and-effort formula.
 - `preset(exId)` is the group's starting weight for a lifter with no weight of their own; `wOf()` falls back to it and `own()` does not.
-- `S.pin` holds a hash of the trainer PIN and travels with the shared setup. `S.tr` (local) marks this phone as unlocked. `locked()` gates the Plan tab, the actions listed in `TRAINER`, and edits bound to `people.`, `workouts.`, `exercises.`, `groups.` and `settings.plates.`. Add any new plan-editing action to `TRAINER`. The PIN is a guard against accidents, not security.
-- `groups` and `pin` are left out of `cfg()` while empty, so setups saved before this feature still compare equal and weight merging keeps working.
+- All crew members can edit the plan. Migration drops legacy `pin` and `tr` fields. Sync removes the obsolete PIN from the shared setup using the server revision and preserves concurrent edits.
+- `groups` is left out of `cfg()` while empty, so setups saved before this feature still compare equal and weight merging keeps working.
 
 ## Exercise animations
 
@@ -121,7 +121,7 @@ The workout demo is always shown and has no controls: `demoCard()` returns only 
 
 ## Program weeks
 
-Hybrid PPL is an opt-in trainer template in Plan → Setup. `installHybrid()` creates a group and five workout templates, preserving the original plan in Everyone if needed. Its group program stores `hybrid[exerciseId]` targets (sets, reps, top and optional inc) and `deloadPct`. `prescribed()` overlays targets without editing the shared exercise. Keep names, equipment, weights and maxes shared. Keep start dates, week filters and one-day overrides on the existing calendar path.
+Hybrid PPL is an opt-in group template in Plan → Setup. `installHybrid()` creates a group and five workout templates, preserving the original plan in Everyone if needed. Its group program stores `hybrid[exerciseId]` targets (sets, reps, top and optional inc) and `deloadPct`. `prescribed()` overlays targets without editing the shared exercise. Keep names, equipment, weights and maxes shared. Keep start dates, week filters and one-day overrides on the existing calendar path.
 
 Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()` powers previews and reduced starting loads. Deload edits go to local `session.reduced`. Never use 1RM suggestions or learning in Hybrid. At confirmed Finish, `earned()` checks all reps, the actual set weights in `sw` and each requested weight in `loads` against the current working weight. Apply earned increases with the same save as the history and queue. The Apps Script must grow the Weights grid to fit every shared exercise.
 
