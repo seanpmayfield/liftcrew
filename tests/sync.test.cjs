@@ -60,7 +60,7 @@ function backend(lock={waitLock(){},releaseLock(){}}){
 }
 
 function phone(send,{confirm,alert,stored}={}){
-  const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{},'#barJoin':{}};
+  const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{},'#setWeight':{},'#barJoin':{}};
   const ctx=vm.createContext({
     document:{addEventListener(type,fn){if(type==='change')this.change=fn},querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
     window:{addEventListener:noop,crypto:require('node:crypto').webcrypto},
@@ -1326,14 +1326,16 @@ test('A personal phone protects the roster, solo sets and working weights until 
   assert.match(p.V.people(),/id="newP"/);
 });
 
-async function linkedCrew(week=7,weights=[140,110,120],personal=false){
+async function linkedCrew(week=7,weights=[140,110,120],personal=false,history=[],oldHost=false){
   const {send,tabs}=backend(),alerts=[],people=['a','b','c'];
   const page=addWeek(tabs,week),network={offline:false};
   const device=()=>phone(data=>{
     if(network.offline)throw Error('offline');
+    if(oldHost&&data?.op==='start')delete data.setControls;
     return send(data);
   },{confirm:()=>true,alert:m=>alerts.push(m)});
   const a=device(),b=device(),c=device();
+  a.S.history=history;
   a.S.people=people.map(id=>({id,name:'Example '+id.toUpperCase()}));
   a.A.hybrid();
   const id=a.gWorkouts()[0].ex[0];
@@ -1366,6 +1368,182 @@ async function linkedWeight(p,pid,n){
   p.fields['#wIn'].value=String(n);
   assert.ok(await p.A.wDone(),p.U.barError);
 }
+
+function skip(p,pid,scope='set'){
+  p.A.skipMenu({pid});
+  assert.equal(p.U.skip?.pid,pid);
+  return p.A.skip({scope});
+}
+
+test('An older rotation still accepts reps and working weights, with skips disabled until the next upgraded host',async()=>{
+  const {a,b,send,id}=await linkedCrew(1,undefined,true,[],true);
+  assert.match(b.vSession(),/Update the sheet’s Apps Script/);
+  assert.doesNotMatch(b.vSession(),/data-act="skipMenu"/);
+  b.A.skipMenu({pid:'b'});assert.equal(b.U.skip,undefined);
+  const request={action:'sharedBar',op:'skip',key:b.S.session.link.key,pid:'b',exercise:id,index:0,scope:'set',revision:1};
+  assert.equal(send(request).ok,false);
+  await linkedWeight(a,'a',155);
+  await linkedReps(a,'a',0,8);
+  assert.equal(a.S.session.sw[id].a[0],155);
+});
+
+test('The phone holds rows with gaps until the sheet supports original set positions',async()=>{
+  const {send,tabs}=backend(),page=addWeek(tabs,2);
+  let updated=false;
+  const p=hybridPhone(data=>{
+    const response=send(data);
+    if(!updated&&!data)delete response.setControls;
+    return response;
+  });
+  const {S,A}=p,s=beginHybrid(p,0,2),id=s.cur;
+  S.weights.a={[id]:135};S.weights.b={[id]:115};
+  logReps(p,'a',[10]);skip(p,'a');logReps(p,'a',[7]);
+  logReps(p,'b',[8]);skip(p,'b','exercise');
+  await A.finish();S.settings.syncUrl='mock';await p.sync();
+  assert.match(p.U.sync,/Update the Apps Script/);
+  assert.equal(S.queue.length,1);
+  assert.deepEqual(Array.from(S.queue[0].slots),[0,2]);
+  assert.deepEqual(page.rows[5].slice(2,6),[115,8,'','']);
+  assert.deepEqual(page.rows[5].slice(10),['','','','']);
+  updated=true;await p.sync();
+  assert.equal(S.queue.length,0);
+  assert.deepEqual(page.rows[5].slice(10),[135,10,'',7]);
+  assert.equal(tabs.Log.rows.length,3);
+});
+
+test('A guest who skips the rest and leaves keeps only their confirmed lifts and never uploads a second log',async()=>{
+  const {a,c,id,tabs}=await linkedCrew(1,undefined,true);
+  c.S.history=[{date:c.S.session.date,rows:[{pid:'c',exerciseId:id,weight:100,unit:'lb',sets:[7]}]}];
+  await linkedReps(a,'a',0,9);await c.barRequest();
+  await linkedReps(c,'c',0,8);await skip(c,'c','workout');
+  await c.A.finish();
+  assert.equal(c.S.session,null);
+  assert.equal(c.S.queue.length,0);
+  assert.equal(c.S.history.length,1);
+  assert.equal(c.S.lastLinked[id].a,undefined);
+  assert.deepEqual(Array.from(c.S.lastLinked[id].c.sets[0]),[120,8]);
+  await a.barRequest();await a.A.finish();
+  assert.equal(tabs.Log.rows.length,3);
+  c.U.present=['c'];c.U.workout=c.gWorkouts()[0].id;c.A.start();
+  assert.match(c.vSession(),/Last time<\/b> 120 lb × 8/);
+});
+
+test('A corrected set and a skipped slot keep the actual order, working weight and week columns',async()=>{
+  const {send,tabs}=backend(),p=hybridPhone(send),page=addWeek(tabs,2);
+  const {S,A,fields}=p,s=beginHybrid(p,0,2),id=s.cur;
+  S.weights.a={[id]:135};
+  logReps(p,'a',[10]);
+  skip(p,'a');
+  A.wEdit({pid:'a'});fields['#wIn'].value='145';A.wDone();
+  logReps(p,'a',[10]);
+  A.set({pid:'a',j:0});fields['#rIn'].value='8';fields['#setWeight'].value='125';
+  A.rAdj({d:1});assert.equal(p.U.reps.weight,'125');
+  fields['#rIn'].value='9';A.rDone();
+  assert.deepEqual(Array.from(s.sw[id].a),[125,null,145]);
+  assert.deepEqual(Array.from(s.sets[id].a),[9,null,10]);
+  assert.match(p.vSession(),/125 lb × 9 · Skipped · 145 lb × 10/);
+  await A.finish();
+  assert.equal(S.weights.a[id],145);
+  assert.equal(S.queue.length,2);
+  const retry=JSON.parse(JSON.stringify(S.queue));
+  S.settings.syncUrl='mock';await p.sync();
+  assert.deepEqual(page.rows[5].slice(10),['125 / 145',9,'',10]);
+  assert.deepEqual(tabs.Log.rows[1].slice(7,11),[9,9,'','']);
+  assert.deepEqual(tabs.Log.rows[2].slice(7,11),[10,'','',10]);
+  send({action:'logV2',rows:retry});
+  assert.equal(tabs.Log.rows.length,3);
+  S.people[0].name='Renamed';
+  beginHybrid(p,0,3);
+  assert.match(p.vSession(),/Last time<\/b> 125 lb × 9 · 145 lb × 10/);
+});
+
+test('Skipped turns are reversible, distinct from zero reps and never earn increases',async()=>{
+  const p=hybridPhone(),{A,S,dialogs}=p,s=beginHybrid(p),id=s.cur;
+  S.weights.a={[id]:135};S.weights.b={[id]:105};
+  logReps(p,'a',[10]);skip(p,'a');logReps(p,'a',[10]);
+  skip(p,'b','exercise');
+  assert.deepEqual(Array.from(s.sets[id].b),[null,null,null]);
+  A.set({pid:'b',j:0});
+  assert.equal(s.sets[id].b.length,0);
+  logReps(p,'b',[0]);
+  dialogs.accepted=false;skip(p,'b','workout');
+  assert.equal(s.sets[id].b.length,1);
+  dialogs.accepted=true;await A.skip({scope:'workout'});
+  assert.deepEqual(Array.from(s.sets[id].b),[0,null,null]);
+  for(const next of s.ex.slice(1))assert.deepEqual(Array.from(s.sets[next].b),[null,null,null]);
+  await A.finish();
+  assert.equal(S.weights.a[id],135);
+  assert.equal(S.queue.length,2);
+  assert.deepEqual(Array.from(S.queue[0].sets),[10,10]);
+  assert.deepEqual(Array.from(S.queue[1].sets),[0]);
+});
+
+test('Linked lifters can leave before setting a weight without holding up this or later exercises',async()=>{
+  const {a,b,c,id,send,tabs,page}=await linkedCrew(1,null,true);
+  const handoff=a.S.session.link;
+  assert.equal(handoff.setControls,true);
+  a.A.skipMenu({pid:'b'});assert.ok(!a.U.skip);
+  const other={action:'sharedBar',key:c.S.session.link.key,op:'skip',exercise:id,pid:'b',scope:'workout',index:0,revision:1};
+  assert.equal(send(other).ok,false);
+  assert.ok(await skip(c,'c','workout'));
+  await a.barRequest();await b.barRequest();
+  assert.equal(send({...other,key:b.S.session.link.key}).updated,false);
+  await linkedWeight(a,'a',135);
+  await linkedWeight(b,'b',95);
+  await a.barRequest();
+  await linkedReps(a,'a',0,10);
+  await b.barRequest();await linkedReps(b,'b',0,9);
+  await a.barRequest();
+  const next=a.S.session.ex[1];
+  await a.A.exSel({id:next});
+  assert.deepEqual(Array.from(a.S.session.sets[next].c),[null,null,null]);
+  await a.A.finish();
+  assert.equal(tabs.Log.rows.length,3);
+  assert.deepEqual(page.rows[5].slice(6,10),['','','','']);
+  assert.equal(tabs.Log.rows.some(r=>r[3]==='Example C'),false);
+});
+
+test('A skipped turn keeps the last real stack, permits a correction and shares prior results without duplicate logs',async()=>{
+  const past=[{date:'2026-01-01',rows:[{person:'Example B',exercise:'Barbell Bench Press',weight:100,unit:'lb',sets:[8,9]},
+    {person:'Example A',exercise:'Cable Fly',weight:20,unit:'lb',sets:[15]}]}];
+  const {a,b,c,id,tabs,send}=await linkedCrew(1,[185,135,155],true,past);
+  assert.match(b.vSession(),/Last time<\/b> 100 lb × 8 · 100 lb × 9/);
+  assert.doesNotMatch(b.vSession(),/20 lb × 15/);
+  await linkedReps(a,'a',0,10);
+  await c.barRequest();await skip(c,'c');
+  await b.barRequest();
+  assert.deepEqual(Array.from(b.S.session.lastBar[id]),[45,10,10,5]);
+  assert.ok(b.vSession().includes('Pull 5 + 10 ×2 per side'));
+  await linkedReps(b,'b',0,7);
+  await linkedWeight(b,'b',145);
+  b.A.set({pid:'b',j:0});b.fields['#setWeight'].value='125';b.fields['#rIn'].value='8';
+  assert.ok(await b.A.rDone());
+  await a.barRequest();
+  assert.equal(a.S.session.sw[id].b[0],125);
+  assert.equal(a.S.session.sets[id].b[0],8);
+  assert.equal(a.S.session.link.weights[id].b,145);
+  await a.A.finish();await b.barRequest();
+  assert.equal(b.S.history.length+b.S.queue.length,0);
+  assert.equal(b.S.lastLinked[id].b.sets[0][0],125);
+  assert.equal(tabs.Log.rows.length,3);
+  assert.equal(JSON.parse(send().config).weights.b[id],145);
+  assert.equal(JSON.parse(send().config).lastLinked,undefined);
+});
+
+test('Undoing a linked skip restores the lifter, and stale skips cannot consume the next set',async()=>{
+  const {a,b,c,id,send}=await linkedCrew(1,undefined,true);
+  await skip(a,'a','exercise');
+  await a.A.set({pid:'a',j:0});
+  assert.equal(a.S.session.sets[id].a.length,0);
+  await linkedReps(a,'a',0,10);
+  assert.equal(await skip(b,'b'),false);
+  assert.equal(b.S.session.sets[id].b.length,0);
+  assert.match(b.U.barError,/another phone/);
+  await c.barRequest();await skip(c,'c','exercise');
+  await b.barRequest();await linkedReps(b,'b',0,10);
+  const current=send({action:'sharedBar',op:'read',key:a.S.session.link.key});
+  assert.equal(current.board.moves[0].sets[2][0][0],null);
+});
 
 test('Three linked phones rotate heaviest first, host finishes once and each lifter progresses independently',async()=>{
   const {a,b,c,id,send,tabs,page,alerts}=await linkedCrew(7,undefined,true);

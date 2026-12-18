@@ -130,10 +130,12 @@ Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()`
 ## Workout flow
 
 - A session holds the present people, the exercise list, and `sets[exerciseId][personId] = [reps, ...]`.
-- "Up now" is the first lifter, in heaviest-first order, with the fewest logged sets.
-- In single-phone mode, tapping the next empty circle logs the target reps. Linked sets always open the editor before advancing the turn. Tapping a logged circle edits reps.
+- "Up now" is the first lifter, in heaviest-first order, with the fewest turns taken. A skipped turn uses `null` in `sets`, `sw` and `loads`. Zero reps is a logged attempt. Keep the three arrays aligned on undo. Skips advance the rotation without changing the last plate stack or earning an increase.
+- `rowsFor()` plans the active round without skipped lifters. Keep all rows visible for undo. `vSession()` compares the next stack with `session.lastBar` from the last real lift. A load correction can invalidate the recorded stack, so show the full target when the starting stack is unknown.
+- In single-phone mode, tapping the next empty circle logs the target reps. Linked sets open the editor before advancing the turn. Editing a filled circle changes the reps and actual weight of that set. Keep its original requested load for `earned()`.
 - Linked weights stay in `session.link.weights` until the host finishes or switches to one phone. Only ordinary working weights carry forward. Deload changes are temporary.
-- Finish groups consecutive sets at the same load by person and exercise. It adds the workout to `history` and appends rows to `queue` on the host only.
+- Finish groups consecutive completed sets at the same load by person and exercise. It adds the workout to `history` and appends rows to `queue` on the host only. A gap before a completed set adds zero-based `slots` to each segment. `setSlots_()` restores the positions in Log and Week tabs. Hold those segments locally until `readConfig_()` advertises `setControls`.
+- `lastResult()` matches completed rows by lifter and exercise IDs, falling back to names in older logs. Guest summaries in `S.lastLinked` stay local. A guest who leaves after skipping the rest retains only their own confirmed sets. A guest who sees the rotation close can retain all confirmed sets.
 
 ### Hybrid start date
 
@@ -148,6 +150,8 @@ With a personal phone, a multi-lifter Hybrid session waits for linking or a conf
 ### Linked Hybrid workouts
 
 The optional `sharedBar` action uses a single active rotation per script project. `sharedBar_()` checks the current setup revision at creation. It stores the board, a random host key and individual codes in Script Properties behind the script lock. Each stored set holds reps, actual weight, requested weight and the ordered stack. Keep the serialized value under the Apps Script property limit. Access expires after 12 hours. The next rotation replaces the old one. Only the host receives the invitation list. Keep codes, sessions and pending cleanup out of `cfg()`.
+
+Enable `skip` and `correct` only when the host and deployment both support `board.setControls`. The wire format for a skip is `[null,0,0,[]]`. Check revision, seat, exercise and slot before any mutation. The host can include a previous result for each participating lifter and exercise. Return these summaries to invited guests on join only. Drop summaries first if the property would exceed 8,800 bytes.
 
 `barRequest()` polls while the workout is visible and the user is not editing. Writes require the current revision, except for entering an untouched starting weight before anyone logs a set. Verify turn order on the server, including reversed ties on plated exercises. The host controls exercise selection and closes the rotation before using the normal Finish path. A stale Finish refreshes the board for review. Explicit offline fallback retains the host's last confirmed snapshot and retries `retire` with the old host key during sync. A late retirement must never close a different workout.
 

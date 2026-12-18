@@ -64,11 +64,18 @@ svg.bar{width:100%;height:auto;display:block;margin:8px 0 4px}
 .sets{display:flex;gap:8px;flex-wrap:wrap}
 .set{width:42px;height:42px;border-radius:50%;border:2px solid var(--line);color:var(--mut);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center}
 .set.next{border-color:var(--acc);color:var(--acc)}
+.set.skipped{border-style:dashed;color:#c6cbd4;border-color:#78808f}
+.setHistory{font-size:14px;color:#c3c9d4;margin-top:9px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.setHistory div+div{margin-top:4px}
+.setHistory b{color:var(--tx);margin-right:5px}
+.skipBtn{margin-left:auto;border-radius:10px;background:var(--card2);min-height:44px;padding:8px 12px;font-weight:650;font-size:14px}
+.skipChoices{display:grid;gap:10px}
+.editNote{font-size:14px;color:#b4bac5;margin:10px 0 12px}
 .set.ok{background:var(--acc);border-color:var(--acc);color:var(--accTx)}
 .set.low{background:#ffb84d;border-color:#ffb84d;color:#201400}
 .lift{border-radius:16px;padding:12px;background:var(--card);border:1px solid var(--line)}
 .lift.sel{border-color:var(--acc)}
-.wt{font-weight:800;font-size:18px;background:var(--card2);border-radius:10px;padding:6px 10px}
+.wt{font-weight:800;font-size:18px;background:var(--card2);border-radius:10px;padding:6px 10px;min-height:44px}
 .strip{font-size:13px;color:var(--mut);padding:6px 14px;display:flex;gap:8px}
 .strip b{color:var(--tx)}
 .tip{border-color:#3d4a16;background:#181d0d}
@@ -77,7 +84,7 @@ nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
 nav button.on{color:var(--acc)}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;z-index:5}
-.sheet{background:var(--card);border-radius:24px 24px 0 0;padding:20px 16px calc(env(safe-area-inset-bottom) + 20px);width:100%;max-width:520px;margin:0 auto}
+.sheet{background:var(--card);border-radius:24px 24px 0 0;padding:20px 16px calc(env(safe-area-inset-bottom) + 20px);width:100%;max-width:520px;margin:0 auto;max-height:94vh;overflow-y:auto}
 .adj{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
 .adj button{background:var(--card2);border-radius:12px;padding:14px 0;font-weight:700;font-size:17px}
 .x{color:var(--mut);font-size:22px;width:36px;height:36px;flex:none}
@@ -435,7 +442,16 @@ function changeTxt(r,b){
   return t.length?t.join(', ')+' per side':'no plate change';
 }
 function lifters(ex){return S.session.present.map(P).filter(Boolean).map(p=>({pid:p.id,name:p.name,w:ex.nw?0:activeWeight(p.id,ex.id)})).sort((a,b)=>b.w-a.w)}
-function rowsFor(ex){const l=lifters(ex);return ex.pl&&!ex.nw?plan(l,ex.bar):{rows:l.map(x=>({...x,pull:[],add:[],stack:[],actual:x.w})),moved:0}}
+function rowsFor(ex){
+  const list=lifters(ex);
+  if(!ex.pl||ex.nw)return {rows:list.map(x=>({...x,pull:[],add:[],stack:[],actual:x.w})),moved:0};
+  const sets=S.session.sets?.[ex.id]||{},regular=plan(list,ex.bar);
+  if(!Object.values(sets).some(a=>a.includes(null)))return regular;
+  // Leave the skipped lifters visible for undo, without building a stack around them.
+  const round=Math.min(...list.map(r=>sets[r.pid]?.length||0));
+  const active=plan(list.filter(r=>sets[r.pid]?.[round]!==null),ex.bar);
+  return {rows:regular.rows.map(r=>active.rows.find(x=>x.pid===r.pid)||r),moved:active.moved};
+}
 const actualW=(ex,pid)=>ex.nw?0:(rowsFor(ex).rows.find(r=>r.pid===pid)||{actual:0}).actual;
 function tips(ex){
   if(!ex.pl||ex.nw)return[];
@@ -1799,7 +1815,7 @@ $('#athleteModel').addEventListener('load',()=>{
 // The lifter, set and weight for the demo, with the plates per side when the exercise uses plate math.
 function loadCaption(load,name){
   if(!load)return '';
-  if(load.finished)return '<div class="demoLoad">All sets logged</div>';
+  if(load.finished)return '<div class="demoLoad">No sets remaining</div>';
   const prefix=name?esc(name)+' · Set '+load.number:'Sample load';
   const amount=load.unweighted?'No weight':load.actual?fmt(load.actual)+' '+load.unit:'Weight unset';
   const plates=load.bar!=null?(load.stack.length?
@@ -1918,9 +1934,43 @@ function rememberLoad(s,ex,pid,index){
   const load=demoLoad(ex,row,index+1);
   if(s.hybrid)load.requested=row.w;
   (byPerson[pid]??=[])[index]=load;
+  if(ex.pl&&!ex.nw)(s.lastBar??={})[ex.id]=row.stack;
   return row.actual;
 }
 
+// Reconstruct the last actual sets, including rows split by weight changes.
+// A linked guest keeps a summary locally without creating another upload.
+function lastResult(ex,pid){
+  const s=S.session,remote=s?.previous?.[s.ex.indexOf(ex.id)]?.[s.present.indexOf(pid)];
+  let latest=S.lastLinked?.[ex.id]?.[pid];
+  const newer=h=>!latest||h.date>latest.date||h.date===latest.date&&(h.savedAt||0)>=(latest.savedAt||0);
+  if(remote?.date&&Array.isArray(remote.sets)&&newer(remote))latest=remote;
+  for(const h of S.history){
+    const matches=(h.rows||[]).filter(r=>r.pid!=null?r.pid===pid&&r.exerciseId===ex.id:
+      r.person===P(pid)?.name&&r.exercise===ex.name);
+    if(!matches.length)continue;
+    const sets=matches.flatMap(r=>r.sets.filter(Number.isInteger).map(n=>[r.weight,n]));
+    if(sets.length&&newer(h))latest={date:h.date,savedAt:h.savedAt,unit:matches[0].unit,sets};
+    if(sets.length)break;
+  }
+  return latest;
+}
+function keepLinkedResults(s,people){
+  for(const id of s.ex)for(const pid of people){
+    const sets=[];
+    (s.sets[id]?.[pid]||[]).forEach((n,j)=>{
+      if(n!==null)sets.push([s.sw[id][pid][j],n]);
+    });
+    if(sets.length)((S.lastLinked??={})[id]??={})[pid]={date:s.date,savedAt:Date.now(),unit:unit(),sets};
+  }
+}
+function progressText(ex,pid){
+  const s=S.session,last=lastResult(ex,pid);
+  const format=(sets,u)=>sets.map(pair=>!pair?'Skipped':ex.nw?pair[1]+' reps':fmt(pair[0])+' '+u+' × '+pair[1]).join(' · ');
+  const today=(s.sets[ex.id]?.[pid]||[]).map((n,j)=>n===null?null:[s.sw?.[ex.id]?.[pid]?.[j]??activeWeight(pid,ex.id),n]);
+  return `<div class="setHistory"><div><b>Last time</b> ${last?esc(format(last.sets,last.unit)):'No previous sets'}</div>
+    ${today.length?`<div><b>Today</b> ${esc(format(today,unit()))}</div>`:''}</div>`;
+}
 
 /* ---------- Shared bar (optional, Hybrid PPL only) ---------- */
 // The host owns Finish and the normal offline log queue. Never put a role
@@ -1954,7 +2004,7 @@ function barCan(pid){
   return s.onePhone||myEntry(pid);
 }
 function barWaiting(){
-  return U.sheet||U.reps||document.activeElement?.tagName==='INPUT';
+  return U.sheet||U.reps||U.skip||document.activeElement?.tagName==='INPUT';
 }
 function barSoft(){
   if(!barWaiting()&&S.tab==='today')render();
@@ -1977,18 +2027,23 @@ function boardSession(b){
 function acceptBoard(s,b){
   const link=s.link;
   link.revision=b.revision;link.closed=b.closed;
-  s.sets={};s.sw={};s.loads={};s.cur=b.cur;
+  s.sets={};s.sw={};s.loads={};s.cur=b.cur;s.lastBar={};
+  link.setControls=!!b.setControls;
   link.weights={};
   for(const m of b.moves){
     const id=m.id,ex=sessionEx(id);
+    if(m.last!==undefined)s.lastBar[id]=m.last;
     s.sets[id]={};s.sw[id]={};s.loads[id]={};link.weights[id]={};
     s.present.forEach((pid,i)=>{
       link.weights[id][pid]=m.weights[i];
       s.sets[id][pid]=m.sets[i].map(entry=>entry[0]);
-      s.sw[id][pid]=m.sets[i].map(entry=>entry[1]);
-      s.loads[id][pid]=m.sets[i].map(([,actual,requested,stack],j)=>({
-        ...demoLoad(ex,{actual,stack},j+1),requested
-      }));
+      s.sw[id][pid]=m.sets[i].map(entry=>entry[0]===null?null:entry[1]);
+      s.loads[id][pid]=m.sets[i].map(([reps,actual,requested,stack],j)=>{
+        if(reps===null)return null;
+        const load=demoLoad(ex,{actual,stack},j+1);
+        if(ex.pl&&actual!==ex.bar+2*sum(stack))load.bar=null;
+        return {...load,requested};
+      });
     });
   }
   U.sel=null;U.barError='';
@@ -2007,7 +2062,10 @@ function releaseWeights(s){
   return dirty;
 }
 function dropGuest(message){
-  S.session=null;U.sel=null;U.barError='';U.reps=null;U.sheet=null;
+  const s=S.session,me=s.link.me;
+  if(s.link.closed)keepLinkedResults(s,s.present);
+  else if(s.ex.every(id=>s.sets[id][me].length>=sessionEx(id).sets))keepLinkedResults(s,[me]);
+  S.session=null;U.sel=null;U.barError='';U.reps=null;U.sheet=null;U.skip=null;
   save();render();sync();later();
   if(message)alert(message);
 }
@@ -2025,10 +2083,11 @@ async function openBar(join){
     if(S.session!==s||S.settings.syncUrl!==url)return;
     if(!S.cfgTs||S.cfgDirty||S.needInit||U.conflict!=null)throw Error('Finish crew sync before linking phones.');
     let body;
-    if(join)body={key:code,op:'read'};
+    if(join)body={key:code,op:'read',previous:true};
     else{
       if(!s.pendingHost){s.pendingHost=barKey();save()}
-      body={key:s.pendingHost,op:'start',ts:S.cfgTs,group:s.groupId,workout:s.workoutId,
+      body={key:s.pendingHost,op:'start',ts:S.cfgTs,group:s.groupId,workout:s.workoutId,setControls:true,
+        previous:s.ex.map(id=>s.present.map(pid=>lastResult(E(id),pid))),
         week:s.week,date:s.date,present:s.present,ex:s.ex,cur:s.cur,
         weights:s.ex.map(id=>s.present.map(pid=>E(id).nw?0:activeWeight(pid,id)))};
     }
@@ -2039,6 +2098,7 @@ async function openBar(join){
     if(join&&result.seat<0)throw Error('Use an individual invitation.');
     if(join&&!myEntry(b.present[result.seat]))throw Error('That code is for another lifter. Check This phone in Settings and ask for your own code.');
     const live=join?boardSession(b):s;
+    if(join&&Array.isArray(result.previous))live.previous=result.previous;
     live.link={host:!join,key:body.key,me:b.present[result.seat],codes:result.codes};
     delete live.pendingHost;
     S.session=live;S.tab='today';U.codes=!join;
@@ -2063,8 +2123,8 @@ async function barRequest(change){
     if(U.barError){U.barError='';repaint=true}
     if(b.revision!==rev){
       repaint=true;
-      if(b.closed&&!link.host){dropGuest('The host ended the shared rotation.');return false}
       acceptBoard(s,b);
+      if(b.closed&&!link.host){dropGuest('The host ended the shared rotation.');return false}
     }
     if(change&&!result.updated){
       U.barError='Updated on another phone. Check the current turn before trying again.';
@@ -2109,20 +2169,66 @@ function linkedSet(s,ex,pid,j){
   if(!barCan(pid))return;
   const a=s.sets[ex.id][pid];
   if(j===a.length){
-    if(ex.pl&&!ex.nw&&s.present.some(id=>!activeWeight(id,ex.id)))return alert('Set each lifter’s weight before the first set.');
     const rows=rowsFor(ex).rows;
     const min=Math.min(...rows.map(r=>s.sets[ex.id][r.pid].length));
+    if(ex.pl&&!ex.nw&&rows.some(r=>!r.w&&s.sets[ex.id][r.pid].length===min))return alert('Set each lifter’s weight for this round first.');
     if(rows.find(r=>s.sets[ex.id][r.pid].length===min)?.pid!==pid)return alert('Wait for the current lifter to finish.');
   }
   U.reps={pid,j,val:a[j]??tapReps(ex),newSet:j===a.length};
   render();
 }
-function sendReps(s,rp,reps){
+function sendReps(s,rp,reps,correction){
   const ex=sessionEx(s.cur),row=rowsFor(ex).rows.find(r=>r.pid===rp.pid);
   U.reps=null;
+  if(correction!=null)return barRequest({op:'correct',exercise:s.cur,pid:rp.pid,index:rp.j,reps,actual:correction});
   return barRequest({op:'reps',exercise:s.cur,pid:rp.pid,index:rp.j,reps,stack:row.stack,actual:row.actual});
 }
 
+// A skipped slot counts for rotation only. Zero is a real rep count.
+const hasControls=s=>!s.link||s.link.setControls;
+function skipButton(s,ex,pid){
+  if(!hasControls(s)||!barCan(pid))return '';
+  const more=id=>(s.sets[id]?.[pid]?.length||0)<sessionEx(id).sets;
+  if(!s.ex.some(more))return '';
+  return `<button class="skipBtn" data-act="skipMenu" data-pid="${pid}" aria-label="Skip options for ${esc(P(pid).name)}">${more(ex.id)?'Skip…':'Done early?'}</button>`;
+}
+function skipChoices(s,{pid,j}){
+  const ex=sessionEx(s.cur);
+  return `<div class="ov" data-act="skipClose"><div class="sheet skipChoices" data-act="noop" role="dialog" aria-label="Skip sets">
+    <div class="tag">${esc(ex.name)}</div><div class="name">${esc(P(pid).name)}</div>
+    <div class="sm mut">Completed sets stay saved. Skips leave a blank in your week and let the next lifter go.</div>
+    ${j<ex.sets?`<button class="btn" data-act="skip" data-scope="set">Skip set ${j+1} of ${ex.sets}</button>
+      <button class="btn ghost" data-act="skip" data-scope="exercise">Skip rest of exercise</button>`:''}
+    <button class="btn ghost" data-act="skip" data-scope="workout">Skip rest of workout</button>
+    <button class="btn danger" data-act="skipClose">Cancel</button>
+  </div></div>`;
+}
+function skipTurns({scope}){
+  const s=S.session,prompt=U.skip;
+  if(!prompt||!barCan(prompt.pid)||!hasControls(s)||prompt.id!==s.cur||!['set','exercise','workout'].includes(scope))return;
+  const {pid,j}=prompt;
+  if(j!==(s.sets[s.cur]?.[pid]?.length||0)||scope!=='workout'&&j>=sessionEx(s.cur).sets)return;
+  if(scope==='workout'&&!confirm('Skip every remaining set for '+P(pid).name+' today? Other lifters can continue.'+
+    (s.link?.host?' This phone still needs to change exercises and finish for the crew.':'')))return;
+  U.skip=null;U.sel=null;
+  if(s.link)return barRequest({op:'skip',scope,exercise:s.cur,pid,index:j});
+  for(const id of scope==='workout'?s.ex:[s.cur]){
+    const a=((s.sets[id]??={})[pid]??=[]),end=scope==='set'?j+1:sessionEx(id).sets;
+    const sw=swOf(s,id,pid),loads=(((s.loads??={})[id]??={})[pid]??=[]);
+    while(a.length<end){sw[a.length]=null;loads[a.length]=null;a.push(null)}
+  }
+  save();render();
+}
+function clearSlot(s,pid,j){
+  const a=s.sets[s.cur][pid],skipped=a[j]===null;
+  const count=skipped&&a.slice(j).every(n=>n===null)?a.length-j:1;
+  if(skipped&&!confirm(count>1?'Reopen these remaining sets for '+P(pid).name+'?':'Undo this skip for '+P(pid).name+'? Later sets move up one slot.'))return;
+  U.reps=null;U.sel=null;
+  if(s.link)return barRequest({op:'clear',exercise:s.cur,pid,index:j});
+  a.splice(j,count);swOf(s,s.cur,pid).splice(j,count);s.loads?.[s.cur]?.[pid]?.splice(j,count);
+  if(!skipped)(s.lastBar??={})[s.cur]=null;
+  save();render();
+}
 
 function vSession(){
   const s=S.session;s.ex=s.ex.filter(E);
@@ -2135,18 +2241,25 @@ function vSession(){
   const min=Math.min(...rows.map(cnt)),up=rows.findIndex(r=>cnt(r)===min&&cnt(r)<ex.sets);
   let hi=U.sel?rows.findIndex(r=>r.pid===U.sel):up;if(hi<0)hi=up;
   const guest=s.link&&!s.link.host;
-  const missing=s.link&&bb&&rows.some(r=>!r.w);
-  const any=rows.some(r=>cnt(r)>0);
+  const missing=s.link&&bb&&rows.some(r=>!r.w&&cnt(r)===min);
+  const hasSkips=rows.some(r=>sets[r.pid]?.includes(null));
+  const any=rows.some(r=>sets[r.pid]?.some(n=>n!==null));
   const chips=s.ex.map(id=>{const e=sessionEx(id),st=s.sets[id]||{},done=s.present.every(p=>(st[p]||[]).length>=e.sets);
     return `<button class="chip ${id===ex.id?'on':''} ${done?'done':''}" data-act="exSel" data-id="${id}">${esc(e.name)}</button>`}).join('');
   // When the exercise has an animation, the bar picture is drawn with it instead of inside the lifter's card.
   const withDemo=!!animKey(ex);let hero,barPic='';
-  if(hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">All sets logged for ${esc(ex.name)}</div><div class="mut sm" style="margin-top:6px">Pick the next exercise above, or finish the workout below.</div></div>`;
+  if(hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">No sets remaining for ${esc(ex.name)}</div><div class="mut sm" style="margin-top:6px">Pick the next exercise above, or finish the workout below.</div></div>`;
   else{
-    const r=rows[hi],n=rows.length,nx=rows[(hi+1)%n],off=r.pull.length;let act='';
+    const r=rows[hi],n=rows.length,nx=rows[(hi+1)%n],off=hasSkips?0:r.pull.length;let act='';
     if(bb){
-      if(missing)act='Enter all starting weights in the rotation below';
-      else if(!any&&hi===0)act=r.stack.length?`Load ${plateList(r.stack)} per side`:'Use the empty bar';
+      if(missing)act='Enter working weights for this round below';
+      else if(!any)act=r.stack.length?`Load ${plateList(r.stack)} per side`:'Use the empty bar';
+      else if(s.lastBar?.[ex.id]===null)act=r.stack.length?`Set each side to ${plateList(r.stack)}`:'Use the empty bar';
+      else if(s.lastBar?.[ex.id]){
+        const from=s.lastBar[ex.id],shared=sharedPlates(from,r.stack);
+        act=changeTxt({pull:from.slice(shared),add:r.stack.slice(shared)});
+        act=act[0].toUpperCase()+act.slice(1);
+      }
       else if(n>1){act=changeTxt(rows[(hi-1+n)%n]);act=act[0].toUpperCase()+act.slice(1)}
     }
     if(bb)barPic=barSVG(r.stack,off,rows,r.pid,ex.id);
@@ -2156,24 +2269,29 @@ function vSession(){
       ${bb?(withDemo?'':barPic)+`<div class="sm mut">Per side: ${r.stack.length?r.stack.map(fmt).join(' · '):'empty bar'}${off&&rows.length>1?` &nbsp;·&nbsp; outlined plates come off for ${esc(nx.name)}`:''}</div>`:''}
       ${r.w&&r.actual!==r.w?`<div class="sm" style="color:#ffb84d">Closest to ${fmt(r.w)} with your plates</div>`:''}
       ${info(r.pid)}
+      ${progressText(ex,r.pid)}
       ${act?`<div class="do">${act}</div>`:''}
       <div class="row" style="margin-top:12px"><div class="sets grow">${bubbles(r,ex,sets)}</div><span class="mut sm">${ex.sets} × ${rng(ex)}</span></div>
+      ${barCan(r.pid)?`<div class="row" style="margin-top:8px"><span class="grow sm mut">${ex.nw?'':'Tap the weight to change it. '}Tap a logged set to edit.</span>${skipButton(s,ex,r.pid)}</div>`:''}
     </div>`;
   }
-  if(guest&&hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">All sets logged for ${esc(ex.name)}</div><div class="mut sm">The host chooses the next exercise.</div></div>`;
+  if(guest&&hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">No sets remaining for ${esc(ex.name)}</div><div class="mut sm">The host chooses the next exercise.</div></div>`;
   let list='';
   rows.forEach((r,i)=>{
     list+=`<div class="lift ${i===hi?'sel':''}" data-act="sel" data-pid="${r.pid}"><div class="row"><div class="grow b" style="overflow-wrap:anywhere">${esc(r.name)}</div>${s.onePhone?'':phoneBadge(r.pid)}${ex.nw?'':`<button class="wt" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):s.hybrid?'+ Add weight':'set'} <span class="mut sm">${r.w?unit():''}</span></button>`}</div>
       ${info(r.pid)}
-      <div class="sets" style="margin-top:10px">${bubbles(r,ex,sets)}</div></div>`;
-    if(bb&&rows.length>1){
+      ${progressText(ex,r.pid)}
+      <div class="sets" style="margin-top:10px">${bubbles(r,ex,sets)}${skipButton(s,ex,r.pid)}</div></div>`;
+    if(bb&&rows.length>1&&!hasSkips){
       list+=`<div class="strip">${i<rows.length-1?'↓':'↺'} <span>${changeTxt(r,1)}${i<rows.length-1?'':' for '+esc(rows[0].name)}</span></div>`;
     }else list+='<div style="height:8px"></div>';
   });
-  const tp=(s.link||waitingToLink(s)?[]:tips(ex)).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
+  const tp=(s.link||waitingToLink(s)||hasSkips?[]:tips(ex)).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
   return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">${guest?'Leave':'Finish'}</button></div>
   ${S.phoneLifter&&!s.onePhone?`<div class="tag phoneMode">This phone · ${esc(P(S.phoneLifter)?.name)}</div>`:''}
   ${barPanel(s)}
+  ${!hasControls(s)?'<p class="editNote">Update the sheet’s Apps Script and reopen LiftCrew on all phones before the next workout to enable linked skips and weight corrections.</p>':''}
+  ${hasSkips?'<p class="editNote">A dash means skipped. Tap your dash to undo.</p>':''}
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
   ${s.hybrid?`<div class="sm" style="margin-bottom:12px">${s.deload?'Deload · Weight edits last for this session only.':!ex.nw&&s.hybrid[ex.id]&&increment(ex)>0?`All ${ex.sets} sets at ${Math.max(ex.reps,ex.top||0)}+ reps with the prescribed weight earn +${fmt(increment(ex))} ${unit()} next time.`:'No automatic increase for this exercise.'}</div>`:''}
   <div class="chips scroll">${chips}</div>
@@ -2185,6 +2303,10 @@ function vSession(){
 function bubbles(r,ex,sets){
   const a=sets[r.pid]||[];let h='';
   for(let j=0;j<ex.sets;j++){const v=a[j];
+    if(v===null){
+      h+=`<button class="set skipped" aria-label="Undo skipped set ${j+1}" data-act="set" data-pid="${r.pid}" data-j="${j}">–</button>`;
+      continue;
+    }
     h+=`<button class="set ${v==null?(j===a.length?'next':''):(v<ex.reps?'low':'ok')}" style="${v!=null&&(ex.top>ex.reps?v>=ex.top:v>ex.reps)?'box-shadow:0 0 0 3px #fff inset':''}" data-act="set" data-pid="${r.pid}" data-j="${j}">${v==null?tapReps(ex):v}</button>`}
   return h;
 }
@@ -2540,18 +2662,27 @@ function render(){
   $('#nav').innerHTML=Object.keys(LABEL).map(t=>`<button class="${S.tab===t?'on':''}" data-act="tab" data-t="${t}"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${LABEL[t]}</button>`).join('');
   motionPlayer.mount(stage,stage?.dataset?.move,demoPlaying());
   const sh=U.sheet;
-  if(sh){const p=P(sh.pid),e=E(sh.exId),st=unit()==='kg'?[5,2.5]:[10,5];
+  if(U.skip)$('#ov').innerHTML=skipChoices(S.session,U.skip);
+  else if(sh){const p=P(sh.pid),e=E(sh.exId),st=unit()==='kg'?[5,2.5]:[10,5];
     $('#ov').innerHTML=`<div class="ov" data-act="wClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)}</div><div class="name">${esc(p.name)}</div>
       ${suggest(e,sh.pid,S.session)?`<div class="row" style="margin-top:8px"><div class="grow sm mut">Suggested ${fmt(suggest(e,sh.pid,S.session))} ${unit()}, from an estimated 1-rep max of ${fmt(ormOf(sh.pid,e.id))} ${unit()}</div><button class="btn sm ghost" data-act="wSug">Use it</button></div>`:''}
+      ${progressText(e,sh.pid)}
+      <p class="editNote">Changes the working weight for upcoming sets. Completed sets stay as logged.</p>
       <div class="adj"><button data-act="wAdj" data-d="${-st[0]}">−${st[0]}</button><button data-act="wAdj" data-d="${-st[1]}">−${st[1]}</button><button data-act="wAdj" data-d="${st[1]}">+${st[1]}</button><button data-act="wAdj" data-d="${st[0]}">+${st[0]}</button></div>
       <input id="wIn" inputmode="decimal" value="${sh.val||''}" placeholder="Weight in ${unit()}" style="font-size:28px;font-weight:800;text-align:center;padding:14px">
       <div style="height:12px"></div><button class="btn" data-act="wDone">Save weight</button></div></div>`;
   }else if(U.reps){const rp=U.reps,p=P(rp.pid),e=sessionEx(S.session.cur);
-    $('#ov').innerHTML=`<div class="ov" data-act="rClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)} · set ${rp.j+1} · target ${rng(e)}</div><div class="name">${esc(p.name)}: reps done</div>
+    const editWeight=!rp.newSet&&!e.nw&&hasControls(S.session);
+    $('#ov').innerHTML=`<div class="ov" data-act="rClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)} · set ${rp.j+1} · target ${rng(e)}</div><div class="name">${esc(p.name)}</div>
+      ${progressText(e,rp.pid)}
+      ${editWeight?`<p class="editNote">Changes apply to this set only.</p>
+        <label class="f" for="setWeight">Weight used (${unit()})</label>
+        <input id="setWeight" inputmode="decimal" value="${esc(rp.weight??S.session.sw?.[e.id]?.[rp.pid]?.[rp.j]??actualW(e,rp.pid))}">`:''}
+      <label class="f" for="rIn" style="margin-top:12px">Reps completed</label>
       <div class="row" style="margin:14px 0"><button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="-1">−</button>
       <input id="rIn" inputmode="numeric" value="${rp.val}" style="font-size:34px;font-weight:800;text-align:center;padding:10px">
       <button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="1">+</button></div>
-      <button class="btn" data-act="rDone">Save reps</button>${rp.newSet?'':'<button class="btn danger" data-act="rClear">Clear this set</button>'}</div></div>`;
+      <button class="btn" data-act="rDone">${rp.newSet?'Save reps':'Save set'}</button>${rp.newSet?'':'<button class="btn danger" data-act="rClear">Clear this set</button>'}</div></div>`;
   }else $('#ov').innerHTML='';
 }
 
@@ -2659,9 +2790,17 @@ const A={
     if(S.session.link)return S.session.link.host&&barRequest({op:'select',exercise:d.id});
     S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){if(S.session.link)return;U.sel=U.sel===d.pid?null:d.pid;render()},
+  skipMenu({pid}){
+    const s=S.session;
+    if(!barCan(pid)||!hasControls(s))return;
+    U.skip={pid,id:s.cur,j:s.sets[s.cur]?.[pid]?.length||0};render();
+  },
+  skipClose(){U.skip=null;render()},
+  skip:skipTurns,
   set(d){if(!barCan(d.pid))return;
     const s=S.session,ex=sessionEx(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
-    if(j>a.length)return;
+    if(!Number.isInteger(j)||j<0||j>a.length||j>=ex.sets)return;
+    if(a[j]===null)return clearSlot(s,d.pid,j);
     if(s.link)return linkedSet(s,ex,d.pid,j);
     if(j===a.length){
       if(s.hybrid&&ex.pl&&!ex.nw&&!activeWeight(d.pid,ex.id))return alert('Enter a working weight first.');
@@ -2669,30 +2808,43 @@ const A={
       note(s,ex.id,d.pid,learn(ex,d.pid,w,a[j],s,isOv(s,ex.id,d.pid)))}
     else U.reps={pid:d.pid,j,val:a[j]};
     save();render()},
-  rAdj(d){U.reps.val=Math.max(0,(parseInt($('#rIn').value)||0)+ +d.d);render()},
+  rAdj(d){U.reps.weight=$('#setWeight')?.value;U.reps.val=Math.max(0,(parseInt($('#rIn').value)||0)+ +d.d);render()},
   rClose(){U.reps=null;render()},
   rDone(){if(!barCan(U.reps?.pid))return;
-    const rp=U.reps,s=S.session,ex=sessionEx(s.cur),r=Math.max(0,parseInt($('#rIn').value)||0),sw=swOf(s,ex.id,rp.pid);
-    if(s.link)return sendReps(s,rp,r);
+    const rp=U.reps,s=S.session,ex=sessionEx(s.cur),text=String($('#rIn').value).trim(),r=Number(text),sw=swOf(s,ex.id,rp.pid);
+    if(!text||!Number.isInteger(r)||r<0||r>999)return alert('Enter a whole number of reps from 0 to 999.');
+    let correction;
+    const value=$('#setWeight')?.value;
+    if(!rp.newSet&&!ex.nw&&value!=null&&hasControls(s)){
+      const w=Number(String(value).trim().replace(',','.'));
+      if(!String(value).trim()||!Number.isFinite(w)||w<(ex.pl?ex.bar:0)||w>10000)return alert('Check the weight used for this set.');
+      if(w!==(sw[rp.j]??actualW(ex,rp.pid)))correction=w;
+    }
+    if(s.link)return sendReps(s,rp,r,correction);
+    if(correction!=null){
+      sw[rp.j]=correction;
+      const load=s.loads?.[ex.id]?.[rp.pid]?.[rp.j];
+      if(load)Object.assign(load,{actual:correction,bar:null,stack:[],colors:[]});
+      (s.lastBar??={})[ex.id]=null;
+    }
     s.sets[ex.id][rp.pid][rp.j]=r;if(sw[rp.j]==null)sw[rp.j]=actualW(ex,rp.pid);
     note(s,ex.id,rp.pid,learn(ex,rp.pid,sw[rp.j],r,s,isOv(s,ex.id,rp.pid)));U.reps=null;save();render()},
   rClear(){const rp=U.reps,s=S.session;
     if(!barCan(rp?.pid))return;
-    if(s.link){U.reps=null;return barRequest({op:'clear',exercise:s.cur,pid:rp.pid,index:rp.j})}
-    s.sets[s.cur][rp.pid].splice(rp.j,1);swOf(s,s.cur,rp.pid).splice(rp.j,1);s.loads?.[s.cur]?.[rp.pid]?.splice(rp.j,1);U.reps=null;save();render()},
+    return clearSlot(s,rp.pid,rp.j)},
   wEdit(d){if(!barCan(d.pid))return;U.sheet={pid:d.pid,exId:S.session.cur,val:activeWeight(d.pid,S.session.cur)};render()},
-  wAdj(d){const v=parseFloat($('#wIn').value)||0;U.sheet.val=Math.max(0,v+ +d.d);render()},
+  wAdj(d){const v=Number($('#wIn').value.replace(',','.'))||0;U.sheet.val=Math.max(0,v+ +d.d);render()},
   wClose(){U.sheet=null;render()},
   wDone(){
     const sh=U.sheet;
     if(!barCan(sh?.pid))return;
+    const value=String($('#wIn').value).trim(),weight=Number(value.replace(',','.'));
+    if(!value||!Number.isFinite(weight)||weight<0||weight>10000||(!weight&&E(sh.exId).pl))return alert('Check the working weight.');
     if(S.session.link){
-      const weight=Number($('#wIn').value.trim().replace(',','.'));
-      if(!Number.isFinite(weight)||weight<0||weight>10000||(!weight&&E(sh.exId).pl))return alert('Check the working weight.');
       const initial=activeWeight(sh.pid,sh.exId)===0;
       U.sheet=null;return barRequest({op:'weight',exercise:sh.exId,pid:sh.pid,weight,initial});
     }
-    hand(sh.exId,sh.pid,true);setW(sh.pid,sh.exId,Math.max(0,parseFloat($('#wIn').value)||0));U.sheet=null;render()},
+    hand(sh.exId,sh.pid,true);setW(sh.pid,sh.exId,weight);U.sheet=null;render()},
   wSug(){const sh=U.sheet;if(!barCan(sh?.pid)||S.session.link)return;
     hand(sh.exId,sh.pid,false);setW(sh.pid,sh.exId,suggest(E(sh.exId),sh.pid,S.session));U.sheet=null;render()},
   tip(d){if(!barCan(d.pid)||S.session.link)return;
@@ -2706,8 +2858,12 @@ const A={
       for(const r of rowsFor(ex).rows){const st=(s.sets[id]||{})[r.pid]||[],sw=((s.sw||{})[id]||{})[r.pid]||[];let g=null,n=0;
         if(earned(s,ex,r,st,sw))increases.push({pid:r.pid,id,next:Math.round((r.w+increment(ex))*100)/100});
         // One row per weight used, so a mid-exercise weight change is recorded as lifted.
-        st.forEach((reps,j)=>{const w=sw[j]!=null?sw[j]:r.actual;
-          if(!g||g.weight!==w){g={id:s.id+'-'+id+'-'+r.pid+(n?'-'+(n+1):''),date:s.date,workout:s.name,person:r.name,exercise:ex.name,weight:w,unit:unit(),sets:[]};n++;rows.push(g)}
+        const firstSkip=st.indexOf(null),gaps=firstSkip>=0&&st.slice(firstSkip+1).some(n=>n!==null);
+        st.forEach((reps,j)=>{
+          if(reps===null)return;
+          const w=sw[j]!=null?sw[j]:r.actual;
+          if(!g||g.weight!==w){g={id:s.id+'-'+id+'-'+r.pid+(n?'-'+(n+1):''),date:s.date,workout:s.name,person:r.name,exercise:ex.name,weight:w,unit:unit(),sets:[],pid:r.pid,exerciseId:id};n++;rows.push(g)}
+          if(gaps)(g.slots??=[]).push(j);
           g.sets.push(reps)})}}
     if(s.hybrid&&s.week&&s.day)for(const r of rows)r.hybrid={week:s.week,day:s.day,session:s.id};
     const summary=increases.map(({pid,id,next})=>P(pid).name+' · '+E(id).name+' → '+fmt(next)+' '+unit());
@@ -2715,7 +2871,7 @@ const A={
     if(s.link&&!s.link.closed&&!await barRequest({op:'close'}))return;
     const manual=s.link&&releaseWeights(s);
     for(const {pid,id,next} of increases)(S.weights[pid]??={})[id]=next;
-    if(rows.length){S.history.unshift({id:s.id,date:s.date,name:s.name,rows});S.queue.push(...rows);S.tab='history'}
+    if(rows.length){S.history.unshift({id:s.id,date:s.date,savedAt:Date.now(),name:s.name,rows});S.queue.push(...rows);S.tab='history'}
     S.session=null;U.sel=null;save(manual||increases.length>0);render();return sync()},
   addP(){if(S.phoneLifter)return;
     const n=$('#newP').value.trim();if(!n)return;const p={id:uid(),name:n};S.people.push(p);const g=grp();if(g)g.people.push(p.id);U.open=p.id;if(U.present)U.present.push(p.id);save(1);render()},
@@ -2880,7 +3036,9 @@ async function sync(show,choice){
     let r=await call();
     if(!current())return;
     const legacy=r.version!==2;
-    const batch=S.queue.filter(row=>!legacy||row.sets.length<=8);
+    // Older scripts pack reps together, which would shift a set into a skipped column.
+    const waiting=!r.setControls&&S.queue.some(row=>row.slots);
+    const batch=S.queue.filter(row=>(!legacy||row.sets.length<=8)&&(!row.slots||r.setControls));
     if(batch.length){
       const receipt=await call({action:legacy?'log':'logV2',rows:batch});
       if(!current())return;
@@ -2958,7 +3116,8 @@ async function sync(show,choice){
       break;
     }
     U.conflict=null;
-    U.sync='Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    U.sync=waiting?'Update the Apps Script deployment to sync workouts with skipped sets. They are saved on this phone.':
+      'Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
   }catch(e){if(current())U.sync='Could not sync. Changes are saved here. Try again when connected.'}
   finally{
     busy=false;
