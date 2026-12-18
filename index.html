@@ -132,7 +132,7 @@ function defaults(){
   const ex=[['Squat',3,8],['Bench Press',3,8],['Deadlift',3,5],['Overhead Press',3,8],['Barbell Row',3,8]].map(([name,sets,reps])=>({id:uid(),name,bar:45,sets,reps,pl:true}));
   return {settings:{unit:'lb',plates:PLATES.lb.map(p=>p.slice()),syncUrl:''},people:[],exercises:ex,
     workouts:[{id:uid(),name:'Day A',ex:[ex[0].id,ex[1].id,ex[4].id]},{id:uid(),name:'Day B',ex:[ex[2].id,ex[3].id]}],
-    weights:{},orm:{},groups:[],pin:'',session:null,history:[],queue:[],cfgTs:0,cfgDirty:false,needInit:false,tab:'today'};
+    weights:{},orm:{},groups:[],session:null,history:[],queue:[],cfgTs:0,cfgDirty:false,needInit:false,tab:'today'};
 }
 let S;
 try{S=Object.assign(defaults(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=defaults()}
@@ -144,12 +144,18 @@ function useDefaultSheet(){
   if(!S.settings.syncUrl){S.settings.syncUrl=SHEET_URL;S.needInit=true}
 }
 useDefaultSheet();
-function migrate(){S.exercises.forEach(e=>{if(e.pl==null)e.pl=e.bar>0})}
+function migrate(){
+  S.exercises.forEach(e=>{if(e.pl==null)e.pl=e.bar>0});
+  delete S.pin;
+  delete S.tr;
+}
+const hadTrainerPin='pin' in S||'tr' in S;
 migrate();
+if(hadTrainerPin)save();
 const rng=e=>e.top>e.reps?e.reps+'–'+e.top:String(e.reps);   // "6–10" or "8"
 const tapReps=e=>e.top>e.reps?Math.round((e.reps+e.top)/2):e.reps; // what one tap logs: the planned reps (middle of the range)
 const topOf=e=>e.top>e.reps?e.top:e.reps+2;                     // reps that count as beating the plan
-/* ---------- groups, weeks and trainer lock ---------- */
+/* ---------- groups and weeks ---------- */
 // A group is a set of people following its own workouts and program. With no groups, everyone shares one plan.
 const grp=()=>{const G=S.groups||[];return G.find(g=>g.id===S.group)||G[0]||null};
 const gPeople=()=>{const g=grp();return g?S.people.filter(p=>g.people.includes(p.id)):S.people};
@@ -173,10 +179,6 @@ function outsideProgram(){
 // No program week applies outside the program dates, matching the calendar.
 const pweek=()=>{const pr=gProgram();return pr&&pr.weeks&&pr.weeks.length&&!outsideProgram()?pr.weeks[wk()-1]:null};
 const preset=exId=>{const g=grp();return +(g&&g.presets&&g.presets[exId])||0};
-// The PIN stops accidental edits to the plan. It is a soft lock, not security: the sheet link still allows writes.
-const hash=t=>{let h=5381;for(const c of String(t))h=((h<<5)+h+c.charCodeAt(0))>>>0;return h.toString(36)};
-const locked=()=>!!S.pin&&!S.tr;
-const TRAINER=new Set(['resetDate','dateExercise','addP','delP','addW','delW','togWE','addE','delE','togPl','togNw','addPlate','delPlate','unit','addG','delG','togGP','togGW','addWk','delWk','clearPin']);
 function wkStr(a){if(!a||!a.length)return '';const o=[];let i=0;a=[...a].sort((x,y)=>x-y);
   while(i<a.length){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;o.push(j>i?a[i]+'-'+a[j]:''+a[i]);i=j+1}return o.join(', ')}
 function parseWeeks(t){const o=new Set();String(t).split(/[,\s]+/).forEach(x=>{const m=x.match(/^(\d+)(?:-(\d+))?$/);if(!m)return;
@@ -1771,14 +1773,14 @@ function bubbles(r,ex,sets){
 }
 V.people=()=>`<h1>Crew</h1>
   ${S.people.map((p,i)=>`<div class="card"><div class="row" data-act="openP" data-id="${p.id}"><div class="grow b" style="font-size:18px">${esc(p.name)}</div><span class="mut">${U.open===p.id?'▾':'▸'}</span></div>
-    ${U.open===p.id?`<div style="margin-top:12px"><label class="f">Name</label><input data-bind="people.${i}.name" value="${esc(p.name)}" ${locked()?'disabled':''}>
+    ${U.open===p.id?`<div style="margin-top:12px"><label class="f">Name</label><input data-bind="people.${i}.name" value="${esc(p.name)}">
       <label class="f" style="margin-top:12px" for="memberModel">Exercise model</label>
-      <select id="memberModel" data-bind="people.${i}.model" ${locked()?'disabled':''}><option value="male">Male</option><option value="female" ${p.model==='female'?'selected':''}>Female</option></select>
+      <select id="memberModel" data-bind="people.${i}.model"><option value="male">Male</option><option value="female" ${p.model==='female'?'selected':''}>Female</option></select>
       <h2 style="margin-left:0">Weights (${unit()})</h2><div class="row sm mut"><span class="grow">Exercise</span><span style="width:84px">Working</span><span style="width:84px">1-rep max</span></div>
       ${S.exercises.filter(e=>!e.nw).map(e=>`<div class="row" style="margin-top:8px"><span class="grow sm">${esc(e.name)}</span><input style="width:84px" inputmode="decimal" data-num data-bind="weights.${p.id}.${e.id}" value="${own(p.id,e.id)||''}" placeholder="${preset(e.id)?fmt(preset(e.id)):'—'}"><input style="width:84px" inputmode="decimal" data-num data-bind="orm.${p.id}.${e.id}" value="${ormOf(p.id,e.id)||''}" placeholder="auto"></div>`).join('')}
       <p class="mut sm">Leave 1-rep max empty and the app estimates it from the first set logged. Once it has one, it suggests the working weight at the start of each workout.</p>
-      ${locked()?'':`<button class="btn danger" data-act="delP" data-id="${p.id}" style="margin-top:8px">Remove ${esc(p.name)}</button>`}</div>`:''}</div>`).join('')}
-  ${locked()?'<p class="mut sm">Only the trainer can add, rename or remove people. Unlock trainer mode in Settings.</p>':'<div class="card"><div class="row"><input id="newP" placeholder="Add a name" autocomplete="off"><button class="btn sm" data-act="addP">Add</button></div></div>'}`;
+      <button class="btn danger" data-act="delP" data-id="${p.id}" style="margin-top:8px">Remove ${esc(p.name)}</button></div>`:''}</div>`).join('')}
+  <div class="card"><div class="row"><input id="newP" placeholder="Add a name" autocomplete="off"><button class="btn sm" data-act="addP">Add</button></div></div>`;
 // Use date-only UTC arithmetic so DST never moves a workout into the next day.
 const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const isoDay=date=>date.toISOString().slice(0,10);
@@ -1869,11 +1871,10 @@ function maxView(){
     <select aria-label="Choose exercise or member" data-plan="maxId">${planOptions(list,current.id)}</select></div>
     <div class="maxLine sm mut"><span>${byPerson?'Exercise':'Member'}</span><span>Working</span><b>1RM (${unit()})</b></div>
     ${rows.map(({p,e,name,max})=>`<div class="maxLine"><span>${esc(name)}</span><span>${wOf(p.id,e.id)||'—'}</span>
-      <input data-trainer data-num inputmode="decimal" aria-label="${esc(p.name+' '+e.name+' one-rep max in '+unit())}" data-bind="orm.${p.id}.${e.id}" placeholder="Auto" value="${max||''}"></div>`).join('')}
+      <input data-max data-num inputmode="decimal" aria-label="${esc(p.name+' '+e.name+' one-rep max in '+unit())}" data-bind="orm.${p.id}.${e.id}" placeholder="Auto" value="${max||''}"></div>`).join('')}
     <p class="sm mut">Edit a max to update future suggestions. Leave it blank to estimate from logged sets. Maxes follow each member across groups.</p></div>`;
 }
 V.workouts=()=>{
-  if(locked())return lockView();
   const section=U.plan||'calendar',groups=S.groups||[];
   return `<div class="row"><h1 class="grow">Plan</h1>${groups.length?`<select class="planGroup" data-plan="group" aria-label="Group">${planOptions(groups,grp().id)}</select>`:''}</div>
     <div class="planNav">${[['calendar','Calendar'],['max','1-rep maxes'],['setup','Setup']].map(([id,label])=>`<button data-act="planTab" data-id="${id}" aria-pressed="${section===id}">${label}</button>`).join('')}</div>
@@ -1902,12 +1903,6 @@ const setupView=()=>`${groupsView()}<h2>Workouts</h2>
       <div style="width:84px;flex:none">${animKey(e)?`<button class="previewMove" data-act="previewMove" data-key="${animKey(e)}" aria-label="Preview ${esc(ANIM[animKey(e)].label)}" aria-pressed="false">${animSVG(animKey(e),'b')}<span>Play</span></button>`:''}</div></div></div>`).join('')}
   <button class="btn ghost" data-act="addE">Add exercise</button>
   <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works). Turn No weight on for bodyweight exercises; the app then tracks reps only.</p>`;
-const pinBox=`<div class="row"><input id="pinIn" inputmode="numeric" placeholder="Trainer PIN" autocomplete="off" style="-webkit-text-security:disc"><button class="btn sm" data-act="unlock">Unlock</button></div>`;
-function lockView(){
-  return `<h1>Plan</h1><div class="card"><b>Trainer mode is locked</b>
-    <p class="mut sm">Groups, workouts, exercises and the program can only be changed by the trainer. You can still log workouts and change your own weights.</p>
-    ${pinBox}${U.pinErr?'<p class="sm" style="color:var(--red)">That PIN is not right.</p>':''}</div>`;
-}
 function groupsView(){
   const G=S.groups||[];
   return `<h2>Groups</h2>${G.map((g,i)=>{const used=S.exercises.filter(e=>!e.nw&&S.workouts.some(w=>g.workouts.includes(w.id)&&w.ex.includes(e.id)));
@@ -1951,26 +1946,17 @@ V.history=()=>`<h1>Log</h1>
     return `<div class="card"><div class="row"><div class="grow"><span class="b">${esc(h.name)}</span> <span class="mut sm">${h.date}</span></div><button class="btn sm ghost" data-act="share" data-id="${h.id}">Share</button><button class="x" data-act="delH" data-id="${h.id}">×</button></div>
     ${Object.keys(by).map(k=>`<div style="margin-top:10px"><div class="tag">${esc(k)}</div>${by[k].map(r=>`<div class="row sm"><span class="grow">${esc(r.person)}</span><span class="mut">${r.weight?fmt(r.weight)+' '+r.unit:'no weight'}</span><span class="b" style="min-width:90px;text-align:right">${r.sets.join(' · ')}</span></div>`).join('')}</div>`).join('')}</div>`}).join('')}`;
 V.settings=()=>`<h1>Settings</h1>
-  ${locked()?'<p class="mut sm">Units and plates can only be changed by the trainer.</p>':''}
   <h2>Units</h2><div class="chips">${['lb','kg'].map(u=>`<button class="chip ${unit()===u?'on':''}" data-act="unit" data-u="${u}">${u}</button>`).join('')}</div>
   <h2>Plates you have</h2><div class="card">
     <div class="row sm mut"><span class="grow">Plate weight (${unit()})</span><span class="grow">How many in total</span><span style="width:36px"></span></div>
     ${S.settings.plates.map((p,i)=>`<div class="row" style="margin-top:8px"><input inputmode="decimal" data-num data-bind="settings.plates.${i}.0" value="${fmt(p[0])}"><input inputmode="numeric" data-num data-int data-bind="settings.plates.${i}.1" value="${p[1]}"><button class="x" data-act="delPlate" data-i="${i}">×</button></div>`).join('')}
     <button class="btn sm ghost" data-act="addPlate" style="margin-top:10px">Add plate size</button></div>
   <h2>Crew sync</h2>${syncCard()}
-  ${locked()?'':`<details class="card"><summary class="sm">Advanced connection settings</summary>
+  <details class="card"><summary class="sm">Advanced connection settings</summary>
     <p class="sm mut">LiftCrew connects automatically on first use. Change this address only to switch where this device syncs.</p>
     <label class="f" for="syncAddress">Sync address</label>
     <input id="syncAddress" data-bind="settings.syncUrl" data-url value="${esc(S.settings.syncUrl)}" autocapitalize="off" autocorrect="off">
-  </details>`}
-  <h2>Trainer</h2><div class="card">
-    ${!S.pin?`<p class="mut sm" style="margin-top:0">Set a PIN so only the trainer can change groups, workouts, exercises, plates and the crew list. Everyone can still log workouts and change their own weights.</p>
-      <div class="row"><input id="newPin" inputmode="numeric" placeholder="New PIN, 4 or more digits" autocomplete="off"><button class="btn sm" data-act="setPin">Set PIN</button></div>`
-    :locked()?`<p class="sm" style="margin-top:0">Trainer mode is locked on this phone.</p>${pinBox}${U.pinErr?'<p class="sm" style="color:var(--red)">That PIN is not right.</p>':''}`
-    :`<p class="sm" style="margin-top:0">Trainer mode is unlocked on this phone.</p>
-      <div class="grid"><button class="btn ghost" data-act="lock">Lock</button><button class="btn ghost" data-act="clearPin">Remove PIN</button></div>
-      <div class="row" style="margin-top:10px"><input id="newPin" inputmode="numeric" placeholder="Change PIN" autocomplete="off"><button class="btn sm ghost" data-act="setPin">Change</button></div>`}
-    <p class="mut sm">The PIN prevents accidental changes to the plan. It is not strong security.</p></div>
+  </details>
   <h2>Data</h2><button class="btn danger" data-act="reset">Erase everything on this phone</button>`;
 
 const ICON={today:'<path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/>',people:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.9c1.7.8 2.7 2.5 3 5.1"/>',workouts:'<path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',history:'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',settings:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
@@ -2149,8 +2135,8 @@ const A={
   togPl(d){const e=E(d.id);e.pl=!e.pl;save(1);render()},
   togNw(d){const e=E(d.id);e.nw=!e.nw;save(1);render()},
   week(d){const g=grp(),n=gProgram().weeks.length,w=Math.min(n,Math.max(1,wk()+ +d.d));U.workout=null;
-    // With a start date or a locked plan the arrows only change the week being viewed on this phone.
-    if((g&&g.start)||locked()){U.week=w;render();return}
+    // With a start date the arrows only change the week being viewed on this phone.
+    if(g&&g.start){U.week=w;render();return}
     if(g)g.week=w;else S.settings.week=w;save(1);render()},
   weekNow(){if(U.week){U.week=null;U.workout=null;render()}},
   pickG(d){S.group=d.id;U.present=null;U.workout=null;U.week=null;save();render()},
@@ -2164,10 +2150,6 @@ const A={
   togGW(d){const g=S.groups.find(x=>x.id===d.g),i=g.workouts.indexOf(d.id);i<0?g.workouts.push(d.id):g.workouts.splice(i,1);U.workout=null;save(1);render()},
   addWk(d){const g=S.groups.find(x=>x.id===d.g),last=g.program.weeks[g.program.weeks.length-1];g.program.weeks.push({phase:last?last.phase:'',note:last?last.note:'',pct:last?last.pct||0:0});save(1);render()},
   delWk(d){const g=S.groups.find(x=>x.id===d.g);g.program.weeks.splice(+d.j,1);save(1);render()},
-  unlock(){const ok=hash($('#pinIn').value.trim())===S.pin;U.pinErr=!ok;if(ok)S.tr=true;save();render()},
-  lock(){S.tr=false;save();render()},
-  setPin(){if(locked())return;const v=$('#newPin').value.trim();if(v.length<4){alert('Use at least 4 digits.');return}S.pin=hash(v);S.tr=true;save(1);render()},
-  clearPin(){if(!confirm('Remove the trainer PIN? Anyone will be able to change the plan.'))return;S.pin='';S.tr=false;save(1);render()},
   addPlate(){S.settings.plates.push([0,2]);save(1);render()},
   delPlate(d){S.settings.plates.splice(+d.i,1);save(1);render()},
   unit(d){if(d.u===unit())return;if(!confirm('Switch to '+d.u+'? The plate list and bar weights reset to standard '+d.u+' sizes. Saved lifting weights keep their numbers.'))return;
@@ -2196,11 +2178,9 @@ function setW(pid,exId,w){(S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1)}
 // remember that a weight was set by hand this workout, so suggestions leave it alone
 function hand(exId,pid,on){const s=S.session;if(!s)return;s.ov=s.ov||{};(s.ov[exId]||(s.ov[exId]={}))[pid]=on}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t||!A[t.dataset.act])return;
-  if(locked()&&TRAINER.has(t.dataset.act))return;   // plan edits need trainer mode
   A[t.dataset.act](t.dataset,t)});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
   if(t.dataset.plan){
-    if(locked())return render();
     const k=t.dataset.plan,v=t.value;
     if(k==='group')return A.pickG({id:v});
     if(k==='weekday'){
@@ -2221,16 +2201,13 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
     }
     return;
   }
-  if('trainer' in t.dataset){
-    if(locked())return render();
+  if('max' in t.dataset){
     const n=Number(t.value.trim().replace(',','.'));
     if(!Number.isFinite(n)||n<0){t.value=t.defaultValue;return}
     t.value=n?String(n):'';t.defaultValue=t.value;
   }
-  if(t.dataset.weeks){if(locked())return render();U.workout=null;const w=S.workouts.find(x=>x.id===t.dataset.weeks),a=parseWeeks(t.value);if(a.length)w.weeks=a;else delete w.weeks;t.value=wkStr(w.weeks);save(1);return}
+  if(t.dataset.weeks){U.workout=null;const w=S.workouts.find(x=>x.id===t.dataset.weeks),a=parseWeeks(t.value);if(a.length)w.weeks=a;else delete w.weeks;t.value=wkStr(w.weeks);save(1);return}
   if(!t.dataset.bind)return;
-  if(locked()&&t.dataset.bind==='settings.syncUrl')return render();
-  if(locked()&&/^(people|workouts|exercises|groups|settings\.plates)\./.test(t.dataset.bind))return render();
   if(/^(workouts|groups)\./.test(t.dataset.bind))U.workout=null;
   let v=t.value.trim();
   if('num' in t.dataset){v=Math.max(0,parseFloat(v)||0);if('int' in t.dataset)v=Math.round(v)}
@@ -2240,12 +2217,12 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')A.addP()});
 
 /* ---------- Google Sheet sync ---------- */
-const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights,orm:S.orm||{},...(S.groups&&S.groups.length?{groups:S.groups}:{}),...(S.schedule?{schedule:S.schedule}:{}),...(S.pin?{pin:S.pin}:{})});
-function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.settings.week=c.settings.week||1;S.program=c.program||null;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};S.orm=c.orm||{};if((c.pin||'')!==(S.pin||''))S.tr=false;S.groups=c.groups||[];S.schedule=c.schedule;S.pin=c.pin||'';migrate();U.present=null;U.workout=null}
+const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights,orm:S.orm||{},...(S.groups&&S.groups.length?{groups:S.groups}:{}),...(S.schedule?{schedule:S.schedule}:{})});
+function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.settings.week=c.settings.week||1;S.program=c.program||null;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};S.orm=c.orm||{};S.groups=c.groups||[];S.schedule=c.schedule;migrate();U.present=null;U.workout=null}
 // cfgBase is the last shared setup, serialized separately from editable state.
 function mergeWeights(base,local,remote){
   if(!base||!remote)return null;
-  const structure=({weights,orm,...rest})=>JSON.stringify(rest);
+  const structure=({weights,orm,pin,...rest})=>JSON.stringify(rest);
   if(structure(base)!==structure(local)||structure(base)!==structure(remote))return null;
   const keys=(...maps)=>new Set(maps.flatMap(m=>Object.keys(m||{})));
   // Weights and one-rep maxes are both keyed by lifter and exercise, and merge item by item.
@@ -2304,6 +2281,16 @@ async function sync(show,choice){
     for(let attempt=0;attempt<2;attempt++){
       const remote=r.config?JSON.parse(r.config):null;
       const populated=remote?.people?.length;
+      // Remove only the obsolete PIN from the server's own snapshot. A newer
+      // revision wins if another phone saves while this cleanup is in flight.
+      if(populated&&'pin' in remote&&!choice&&!attempt&&!S.cfgDirty){
+        delete remote.pin;
+        const result=await call({action:'configV2',baseTs:r.ts,config:remote});
+        if(!current())return;
+        if(result.conflict){r=result;continue}
+        r.ts=result.ts;
+        r.config=JSON.stringify(remote);
+      }
       if(choice&&!choice.phone&&!populated){
         U.sync='There is no crew to download. This device’s changes are safe.';
         return;
