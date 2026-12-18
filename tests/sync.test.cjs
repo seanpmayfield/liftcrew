@@ -62,7 +62,7 @@ function backend(lock={waitLock(){},releaseLock(){}}){
 function phone(send,{confirm,alert,stored}={}){
   const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{},'#barJoin':{}};
   const ctx=vm.createContext({
-    document:{addEventListener:noop,querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
+    document:{addEventListener(type,fn){if(type==='change')this.change=fn},querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
     window:{addEventListener:noop,crypto:require('node:crypto').webcrypto},
     confirm,alert,location:{hostname:'localhost'},navigator:{},localStorage:{getItem:()=>stored?.value,setItem:(_,v)=>{if(stored)stored.value=v}},
     requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
@@ -1244,7 +1244,89 @@ test('Weekly results distinguish the same exercise on two days, exact retries, m
   assert.deepEqual(Object.keys(tabs).sort(),['Log','Week 01']);
 });
 
-async function linkedCrew(week=7,weights=[140,110,120]){
+test('This phone remembers the lifter ID locally across reload, rename and sync without picking a replacement',async()=>{
+  const {send}=backend(),stored={},owner=hybridPhone(send);
+  owner.S.settings.syncUrl='mock';await owner.sync();
+  const device=()=>phone(send,{stored,confirm:()=>true,alert:()=>{}});
+  const p=device();await p.sync();
+  const before=send();
+  p.A.phoneLifter({id:'b'});
+  assert.equal(p.S.cfgDirty,false);
+  assert.equal(JSON.parse(stored.value).phoneLifter,'b');
+  assert.equal(p.cfg().phoneLifter,undefined);
+  await p.sync();
+  assert.deepEqual(send(),before);
+  const restored=device();
+  assert.equal(restored.S.phoneLifter,'b');
+  owner.S.people.reverse();
+  owner.S.people[0].name='New <name>';
+  owner.save(1);await owner.sync();await restored.sync();
+  assert.match(restored.V.settings(),/New &lt;name&gt;/);
+  assert.equal(owner.S.phoneLifter,undefined);
+  const g=owner.grp();
+  owner.A.delP({id:'b'});
+  owner.S.people.push({id:'c',name:'New <name>'});g.people.push('c');
+  owner.save(1);await owner.sync();await restored.sync();
+  assert.equal(restored.S.phoneLifter,'b');
+  assert.match(restored.V.settings(),/missing/);
+  assert.match(restored.vStart(),/data-act="start" disabled/);
+  restored.A.phoneLifter({id:'missing'});
+  assert.equal(restored.S.phoneLifter,'b');
+  restored.A.phoneLifter({id:'c'});
+  assert.equal(restored.S.phoneLifter,'c');
+});
+
+test('Personal field guards reject edits even if a change event reaches the app',()=>{
+  const {A,S,document,cfg,gWorkouts}=hybridPhone(),id=gWorkouts()[0].ex[0];
+  A.phoneLifter({id:'b'});
+  const change=(bind,value)=>document.change({target:{dataset:{bind},value}});
+  const before=JSON.stringify(cfg());
+  S.cfgDirty=false;
+  change('people.0.name','Someone else');
+  change('people.0.model','female');
+  change('weights.a.'+id,'130');
+  change('orm.a.'+id,'175');
+  assert.equal(JSON.stringify(cfg()),before);
+  assert.equal(S.cfgDirty,false);
+  change('people.1.model','female');
+  change('weights.b.'+id,'115');
+  assert.equal(S.people[1].model,'female');
+  assert.equal(S.weights.b[id],'115');
+  assert.equal(S.cfgDirty,true);
+});
+
+test('A personal phone protects the roster, solo sets and working weights until a confirmed change',async()=>{
+  const p=hybridPhone(),{A,S,U,dialogs}=p;
+  const id=p.gWorkouts()[0].ex[0];
+  S.weights={a:{[id]:135},b:{[id]:105}};
+  A.phoneLifter({id:'a'});
+  dialogs.accepted=false;
+  A.phoneLifter({id:'b'});A.phoneLifter({id:''});
+  assert.equal(S.phoneLifter,'a');
+  dialogs.accepted=true;
+  A.delP({id:'b'});A.togGP({g:p.grp().id,id:'b'});
+  assert.equal(p.gPeople().length,2);
+  assert.match(p.V.people(),/View only/);
+  assert.doesNotMatch(p.V.people(),/data-act="delP"/);
+  U.conflict=1;
+  assert.doesNotMatch(p.conflictCard(),/data-source="phone"/);
+  U.conflict=null;
+  S.tab='today';U.workout=p.gWorkouts()[0].id;p.vStart();
+  assert.deepEqual(Array.from(U.present),['a']);
+  A.start();A.phoneLifter({id:''});
+  assert.equal(S.phoneLifter,'a');
+  A.set({pid:'b',j:0});A.wEdit({pid:'b'});A.tip({pid:'b',w:200});
+  assert.ok(!U.sheet&&!U.reps&&!S.session.sets[id].b);
+  assert.equal(S.weights.b[id],105);
+  logReps(p,'a',[8]);
+  await A.finish();
+  assert.deepEqual(Array.from(S.queue,r=>r.person),['Example A']);
+  A.phoneLifter({id:''});
+  assert.equal(S.phoneLifter,undefined);
+  assert.match(p.V.people(),/id="newP"/);
+});
+
+async function linkedCrew(week=7,weights=[140,110,120],personal=false){
   const {send,tabs}=backend(),alerts=[],people=['a','b','c'];
   const page=addWeek(tabs,week),network={offline:false};
   const device=()=>phone(data=>{
@@ -1257,12 +1339,14 @@ async function linkedCrew(week=7,weights=[140,110,120]){
   const id=a.gWorkouts()[0].ex[0];
   if(weights)a.S.weights=Object.fromEntries(people.map((p,i)=>[p,{[id]:weights[i]}]));
   a.save(1);await a.sync();
+  if(personal)a.A.phoneLifter({id:'a'});
   a.U.week=week;a.U.workout=a.gWorkouts()[0].id;a.U.present=people;
   a.A.start();
   await a.A.startBar();
   assert.ok(a.S.session.link?.host,alerts.join());
   for (const [i,p] of [b,c].entries()){
     await p.sync();
+    if(personal)p.A.phoneLifter({id:people[i+1]});
     p.fields['#barJoin'].value=a.S.session.link.codes[i+1].toLowerCase();
     await p.A.joinBar();
     assert.equal(p.S.session?.link?.me,people[i+1],alerts.join());
@@ -1284,7 +1368,7 @@ async function linkedWeight(p,pid,n){
 }
 
 test('Three linked phones rotate heaviest first, host finishes once and each lifter progresses independently',async()=>{
-  const {a,b,c,id,send,tabs,page,alerts}=await linkedCrew();
+  const {a,b,c,id,send,tabs,page,alerts}=await linkedCrew(7,undefined,true);
   const host=a.S.session.link;
   for(const secret of [host.key,...host.codes])assert.ok(!send().config.includes(secret));
   assert.deepEqual(Array.from(a.rowsFor(a.S.exercises.find(x=>x.id===id)).rows,r=>r.pid),['a','c','b']);
@@ -1314,6 +1398,55 @@ test('Three linked phones rotate heaviest first, host finishes once and each lif
     assert.equal(p.S.history.length+p.S.queue.length,0);
   }
   assert.equal(tabs.Log.rows.length,4);
+});
+
+test('A named phone rejects the wrong code and the host can only change their own entries',async()=>{
+  const {a,b,c,id,send}=await linkedCrew(1,undefined,true),alerts=[];
+  const other=phone(send,{confirm:()=>true,alert:m=>alerts.push(m)});
+  await other.sync();other.A.phoneLifter({id:'b'});
+  const group=other.S.group;
+  other.fields['#barJoin'].value=a.S.session.link.codes[2];
+  await other.A.joinBar();
+  assert.match(alerts.pop(),/another lifter/);
+  assert.equal(other.S.session,null);
+  assert.equal(other.S.group,group);
+  assert.equal(other.S.phoneLifter,'b');
+  for(const [p,pid] of [[a,'c'],[b,'a'],[c,'b']]){
+    p.A.wEdit({pid});p.A.set({pid,j:0});
+    assert.ok(!p.U.sheet&&!p.U.reps);
+    assert.equal(await p.barRequest({op:'weight',pid,exercise:id,weight:200}),false);
+    p.A.phoneLifter({id:pid});
+    assert.notEqual(p.S.phoneLifter,pid);
+  }
+  await linkedReps(a,'a',0,9);
+  await c.barRequest();await linkedReps(c,'c',0,8);
+  await a.barRequest();
+  a.A.set({pid:'c',j:0});assert.ok(!a.U.reps);
+  a.U.reps={pid:'c',j:0};a.A.rClear();a.A.rDone();
+  assert.equal(a.S.session.sets[id].c[0],8);
+  a.U.reps=null;
+  await a.A.exSel({id:a.S.session.ex[1]});
+  assert.equal(a.S.session.cur,a.S.session.ex[1]);
+});
+
+test('One phone requires confirmation and only allows crew logging until Finish',async()=>{
+  const p=hybridPhone(),{A,S,U,dialogs}=p;
+  S.settings.syncUrl='mock';await p.sync();
+  A.phoneLifter({id:'b'});
+  const s=beginHybrid(p);
+  A.wEdit({pid:'a'});assert.ok(!U.sheet);
+  dialogs.accepted=false;
+  await A.soloBar();
+  A.wEdit({pid:'a'});assert.ok(!U.sheet);
+  dialogs.accepted=true;
+  await A.soloBar();
+  assert.equal(s.onePhone,true);
+  A.wEdit({pid:'a'});p.fields['#wIn'].value='135';A.wDone();
+  logReps(p,'a',[8]);
+  await A.finish();
+  assert.equal(S.phoneLifter,'b');
+  assert.equal(S.session,null);
+  beginHybrid(p);A.wEdit({pid:'a'});assert.ok(!U.sheet);
 });
 
 test('A shared rotation protects seats, rejects out-of-turn and stale submissions, and allows corrections',async()=>{
@@ -1347,7 +1480,7 @@ test('A shared rotation protects seats, rejects out-of-turn and stale submission
 });
 
 test('Day one accepts each starting weight on its own phone and preserves logged loads through offline Finish',async()=>{
-  const {a,b,c,id,send,tabs,page,network,alerts}=await linkedCrew(1,null);
+  const {a,b,c,id,send,tabs,page,network,alerts}=await linkedCrew(1,null,true);
   await linkedWeight(a,'a',135);
   a.A.set({pid:'a',j:0});assert.match(alerts.pop(),/weight/);
   // Both guests still have the original blank board.
@@ -1365,7 +1498,10 @@ test('Day one accepts each starting weight on its own phone and preserves logged
   assert.ok(a.S.session.link);assert.match(a.U.barError,/offline/);
   await a.A.soloBar();
   assert.ok(!a.S.session.link&&a.S.retireBar);
+  assert.equal(a.S.session.onePhone,true);
+  a.A.wEdit({pid:'c'});assert.equal(a.U.sheet.pid,'c');a.A.wClose();
   await a.A.finish();
+  assert.equal(a.S.phoneLifter,'a');
   assert.equal(a.S.queue.length,2);
   assert.equal(tabs.Log,undefined);
   network.offline=false;
