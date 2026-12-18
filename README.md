@@ -38,7 +38,7 @@ The crew's sheet link is now built into the app (`SHEET_URL` near the top of the
 2. Extensions > Apps Script. Delete what is there and paste in all of `google-sheet-script.gs`. Save.
 3. Deploy > New deployment > type **Web app**. Set "Execute as" to **Me** and "Who has access" to **Anyone**. Deploy and approve the permission prompt.
 4. Copy the web app link (it ends in `/exec`).
-5. The hosted app connects automatically. For a custom deployment, unlock trainer mode and paste the link in **Settings > Crew sync > Advanced connection settings**.
+5. The hosted app connects automatically. For a custom deployment, paste the link in **Settings > Crew sync > Advanced connection settings**.
 
 The first phone to connect uploads its names, weights and workouts. Every phone that connects after that downloads them, so set up the crew on one phone first.
 
@@ -91,9 +91,9 @@ Open **Plan** and choose a group at the top. This also selects the group on Toda
 
 Under **Crew**, open a member and choose **Exercise model**. The male and female models share the same exercises and weight calculations. Existing members keep the original model until changed.
 
-## Trainer mode and groups
+## Shared editing and groups
 
-Under **Settings > Trainer**, set a PIN. After that only a phone unlocked with the PIN can change groups, workouts, exercises, plates and the crew list. Everyone can still log workouts and change their own weights. The PIN prevents accidental changes; it is not strong security.
+Everyone using LiftCrew can edit the plan, crew, one-rep maxes and plate inventory without a PIN. Edits sync across the crew. Coordinate changes before editing shared workouts.
 
 Under **Plan > Setup > Groups**, the trainer can create groups. Each group has its own people, workouts, program weeks and preset weights. The first group starts with everyone and the current plan.
 

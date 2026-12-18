@@ -49,11 +49,11 @@ function backend(lock={waitLock(){},releaseLock(){}}){
   return {tabs,send};
 }
 
-function phone(send){
+function phone(send,stored){
   const noop=()=>{},modelScript=new EventTarget();
   const ctx=vm.createContext({
     document:{addEventListener:noop,querySelector:s=>s==='#athleteModel'?modelScript:{}},window:{addEventListener:noop},
-    location:{hostname:'localhost'},navigator:{},localStorage:{getItem:noop,setItem:noop},
+    location:{hostname:'localhost'},navigator:{},localStorage:{getItem:()=>stored?.value,setItem:(_,v)=>{if(stored)stored.value=v}},
     requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
       assert.equal(url,'mock');
@@ -62,7 +62,7 @@ function phone(send){
     }
   });
   vm.runInContext(app,ctx);
-  return {modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,locked,hash,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
+  return {modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -360,18 +360,43 @@ test('groups pick their own people, workouts, week by date and preset weights',(
   assert.equal(p.cfg().groups.length,2);
 });
 
-test('a trainer PIN locks the plan and a changed PIN locks the phone again',()=>{
-  const p=phone(()=>({}));
-  p.S.people=[{id:'a',name:'A'}];
-  assert.equal(p.locked(),false);
-  p.S.pin=p.hash('1234');
-  assert.equal(p.locked(),true);
-  assert.notEqual(p.S.pin,'1234');
-  p.S.tr=true;
-  assert.equal(p.locked(),false);
-  assert.equal(p.cfg().pin,p.S.pin);
-  p.applyCfg({...JSON.parse(JSON.stringify(p.cfg())),pin:p.hash('9999')});
-  assert.equal(p.locked(),true);
+test('a locked phone opens Plan offline and retains its session and pending rows',()=>{
+  const stored={value:JSON.stringify({pin:'old',tr:false,session:{name:'Active',ex:[]},queue:[{id:'pending'}],history:[{id:'past'}]})};
+  const p=phone(undefined,stored),saved=JSON.parse(stored.value);
+  assert.equal('pin' in saved||'tr' in saved,false);
+  assert.equal(saved.session.name,'Active');
+  assert.equal(saved.queue[0].id,'pending');
+  assert.equal(saved.history[0].id,'past');
+  assert.match(p.V.workouts(),/Calendar/);
+  assert.match(p.V.people(),/newP/);
+  assert.doesNotMatch(p.V.settings(),/Trainer PIN|newPin|pinIn|setPin/);
+});
+
+test('sync removes only the old PIN and preserves other shared fields',async()=>{
+  const {send}=backend(),p=phone(send);
+  const setup={...p.cfg(),people:[{id:'a',name:'A'}],extra:'keep'};
+  send({action:'configV2',baseTs:0,config:{...setup,pin:'old'}});
+  await p.sync();
+  assert.deepEqual(JSON.parse(send().config),JSON.parse(JSON.stringify(setup)));
+  assert.equal('pin' in p.cfg(),false);
+  assert.equal(p.S.people[0].name,'A');
+  assert.equal(p.S.cfgDirty,false);
+});
+
+test('PIN cleanup does not overwrite concurrent crew edits',async()=>{
+  const {send}=backend();
+  const p=phone(body=>{
+    if(body?.action==='configV2')send({...body,config:{...body.config,people:[{id:'b',name:'B'}]}});
+    return send(body);
+  });
+  send({action:'configV2',baseTs:0,config:{...p.cfg(),people:[{id:'a',name:'A'}],pin:'old'}});
+  await p.sync();
+  assert.equal(p.S.people[0].name,'B');
+  assert.equal(JSON.parse(send().config).people[0].id,'b');
+});
+
+test('program week ranges parse and format',()=>{
+  const p=phone();
   assert.deepEqual([...p.parseWeeks('1-3, 5')],[1,2,3,5]);
   assert.equal(p.wkStr([5,1,2,3]),'1-3, 5');
   assert.equal(p.wkStr(undefined),'');
@@ -650,8 +675,7 @@ test('trainer maxes use shared estimates, filter members and escape names',()=>{
   assert.doesNotMatch(V.workouts(),/Other/);
   U.maxMode='member';S.exercises[1].nw=true;
   assert.doesNotMatch(V.workouts(),/Bench Press/);
-  S.pin='locked';S.tr=false;
-  assert.doesNotMatch(V.workouts(),/maxLine|data-bind="orm/);
+  assert.match(V.workouts(),/maxLine/);
 });
 
 test('live demos follow member models without changing load calculations',()=>{
@@ -677,8 +701,7 @@ test('crew sync status and conflict prompts keep connection details out of norma
     assert.doesNotMatch(html,/Google|Apps Script|spreadsheet/i);
   }
   assert.match(V.settings(),/<details class="card"><summary class="sm">Advanced connection settings/);
-  S.pin='locked';S.tr=false;
-  assert.doesNotMatch(V.settings(),/syncAddress|settings.syncUrl/);
+  assert.match(V.settings(),/syncAddress/);
   U.conflict=123;
   assert.match(conflictCard(),/Use the crew’s version/);
   assert.match(conflictCard(),/this device’s version for everyone/);
