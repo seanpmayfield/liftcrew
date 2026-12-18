@@ -112,7 +112,7 @@ Red highlights show the main muscle groups for the demonstrated movement. Read *
 
 During a workout, the demo follows the selected lifter or the person up next. The caption shows the set and achievable weight. Plate colors and order match the workout card, from the inside out on each side. Dumbbell size changes with the weight. Tap a logged set to review its original load. Older sessions may only have a recorded total.
 
-During a workout, the animation for the current exercise is always shown under the exercise chips. It loops and turns slowly on its own, and you can drag the 3D athlete to rotate it. There are no playback controls. If the phone has Reduce Motion switched on, it shows a still pose and does not turn.
+During a workout, the animation for the current exercise is always shown under the exercise chips. It loops and turns slowly on its own, and you can drag the 3D athlete to rotate it. There are no playback controls. Directly under it are the bar picture with the plates to load (for exercises with plate math), a line with the lifter, the set and the weight, and the muscles the exercise targets. If the phone has Reduce Motion switched on, it shows a still pose and does not turn.
 
 ## Notes
 
