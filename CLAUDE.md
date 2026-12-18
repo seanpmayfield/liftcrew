@@ -121,21 +121,31 @@ The workout demo is always shown and has no controls. `demoCard(ex, load, name, 
 
 ## Program weeks
 
+Hybrid PPL is an opt-in group template in Plan → Setup. `installHybrid()` creates a group and five workout templates, preserving the original plan in Everyone if needed. Its group program stores `hybrid[exerciseId]` targets (sets, reps, top and optional inc) and `deloadPct`. `prescribed()` overlays targets without editing the shared exercise. Keep names, equipment, weights and maxes shared. Keep start dates, week filters and one-day overrides on the existing calendar path.
+
+Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()` powers previews and reduced starting loads. Deload edits go to local `session.reduced`. Never use 1RM suggestions or learning in Hybrid. At confirmed Finish, `earned()` checks all reps, the actual set weights in `sw` and each requested weight in `loads` against the current working weight. Apply earned increases with the same save as the history and queue. The Apps Script must grow the Weights grid to fit every shared exercise.
+
 `S.program.weeks` is an optional list of `{phase, note}`, one per week, and `S.settings.week` is the current week. When a program exists, the start screen shows a week selector, a workout with a `weeks` list only appears in those weeks, and the session name is prefixed with the week ("Wk 3 · Monday · Push"). The start screen preselects the workout whose name begins with today's weekday. The program, the week and the crew travel with the shared setup in the Google Sheet; they are not hard-coded in the app.
 
 ## Workout flow
 
 - A session holds the present people, the exercise list, and `sets[exerciseId][personId] = [reps, ...]`.
 - "Up now" is the first lifter, in heaviest-first order, with the fewest logged sets.
-- Tapping the next empty circle logs the target reps. Tapping a logged circle opens the reps editor, which allows any number, including above target.
-- Changing a weight during a session writes to the roster (`S.weights`), so it carries to the next workout.
-- Finish converts the session to one row per person per exercise, adds it to `history`, and appends it to `queue`.
+- In single-phone mode, tapping the next empty circle logs the target reps. Linked sets always open the editor before advancing the turn. Tapping a logged circle edits reps.
+- Linked weights stay in `session.link.weights` until the host finishes or switches to one phone. Only ordinary working weights carry forward. Deload changes are temporary.
+- Finish groups consecutive sets at the same load by person and exercise. It adds the workout to `history` and appends rows to `queue` on the host only.
+
+### Linked Hybrid workouts
+
+The optional `sharedBar` action uses a single active rotation per script project. `sharedBar_()` checks the current setup revision at creation. It stores the board, a random host key and individual codes in Script Properties behind the script lock. Each stored set holds reps, actual weight, requested weight and the ordered stack. Keep the serialized value under the Apps Script property limit. Access expires after 12 hours. The next rotation replaces the old one. Only the host receives the invitation list. Keep codes, sessions and pending cleanup out of `cfg()`.
+
+`barRequest()` polls while the workout is visible and the user is not editing. Writes require the current revision, except for entering an untouched starting weight before anyone logs a set. Verify turn order on the server, including reversed ties on plated exercises. The host controls exercise selection and closes the rotation before using the normal Finish path. A stale Finish refreshes the board for review. Explicit offline fallback retains the host's last confirmed snapshot and retries `retire` with the old host key during sync. A late retirement must never close a different workout.
 
 ## Google Sheet sync
 
 The app talks to an Apps Script web app whose URL the user pastes into Settings. There is no login on the phones.
 
-- `POST {action:'logV2', rows}`: appends rows to the `Log` tab. Row IDs make this idempotent, so retries on bad signal never duplicate.
+- `POST {action:'logV2', rows}` appends rows to the `Log` tab. Row IDs make this idempotent. The optional `hybrid: {week, day, session}` field directs `fillWeeks_()` to an existing weekly page. Match name, day and exercise. Use the date and Log position to ignore delayed replays. The Weight cell note stores the last app-written values so a later workout can preserve manual edits. Surface `weekNotice` separately from the Log receipt.
 - `POST {action:'configV2', baseTs, config}`: stores the shared setup in the `Config` tab and rewrites the readable `Weights` tab.
 - `GET`: returns `{ok, version: 2, ts, config}`.
 
@@ -155,7 +165,7 @@ Rules worth keeping:
 - Keep it a single dependency-free page that works offline. No frameworks, CDNs or build tooling.
 - Target is iPhone Safari in standalone mode. Keep inputs at 16px or larger (smaller triggers zoom on focus) and respect the safe-area insets.
 - Keep the visual style: dark background, lime accent, large tap targets.
-- Do not commit real names or weights. All user data lives on the phones and in the owner's Google Sheet.
+- Do not commit real names or weights. Keep user data on the phones, in the owner's Google Sheet and in the linked workout property described above.
 - The crew's sheet URL is deliberately built in as `SHEET_URL` in `index.html` (the owner's choice, knowing the repository is public). Phones adopt it once on first open; it is skipped on localhost so local testing never writes to the real sheet. Do not point tests at it.
 
 ## Not yet verified

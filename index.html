@@ -29,6 +29,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .btn.sm{display:inline-block;width:auto;padding:9px 14px;font-size:14px;border-radius:11px}
 .btn.danger{background:transparent;color:var(--red);font-weight:600}
 .btn:disabled{opacity:.35}
+.lift button:disabled,.hero button:disabled{opacity:.68}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chips.scroll{flex-wrap:nowrap;overflow-x:auto;margin:0 -14px 12px;padding:0 14px;scrollbar-width:none}
 .chips.scroll::-webkit-scrollbar{display:none}
@@ -118,6 +119,13 @@ svg.anim{display:block;height:212px;width:auto;max-width:100%;margin:auto;stroke
 .maxLine input{text-align:right;font-weight:650}
 .maxLine b{text-align:center;color:var(--acc)}
 .card select{min-width:0}
+.hybrid h3{margin:4px 0}
+.hybrid>.row{margin:14px 0}
+.hybrid details{border-top:1px solid var(--line)}
+.hybrid summary{padding:13px 0;font-size:15px;font-weight:650;cursor:pointer}
+.hybrid .jump{font-size:14px;color:var(--acc);width:44px;min-height:44px}
+.hybrid p:last-child{margin-bottom:0}
+.card[id^="exercise-"]{scroll-margin-top:20px}
 select[data-plan],#memberModel{appearance:auto;-webkit-appearance:menulist}
 </style>
 <script src="athlete-model.js" defer id="athleteModel"></script>
@@ -201,6 +209,95 @@ const wOf=(pid,exId)=>own(pid,exId)||preset(exId);   // a lifter's own weight, e
 const unit=()=>S.settings.unit;
 const ormOf=(pid,exId)=>+(S.orm[pid]&&S.orm[pid][exId])||0;
 
+/* ---------- Hybrid PPL ---------- */
+// Five templates, four training days. Exercises shared across days use the same ID.
+const HYBRID_DAYS=[
+  ['Monday — Push',[
+    ['Barbell Bench Press',6,10],['Incline Barbell Bench Press',8,12],['Seated Barbell Shoulder Press',8,12],
+    ['Cable Fly',10,15],['DB Lateral Raise',12,20],['Cable Crunch',12,20]]],
+  ['Tuesday — Accessories',[
+    ['DB Front Raise',15,20],['DB Curl',12,15],['Overhead Cable Triceps Extension',12,15],
+    ['Rope Face Pulls',12,20],['Back Extension',10,15],['Reverse Crunch',15,20]]],
+  ['Wednesday — Pull',[
+    ['Neutral-Grip Lat Pulldown',8,12],['Chest-Supported DB Row',8,12],['Single-Arm Cable Lat Row',10,15],
+    ['Straight-Arm Cable Pulldown',12,15],['Triceps Pushdown',10,15],['DB Hammer Curl',10,15]]],
+  ['Friday — Legs',[
+    ['Hack Squat',8,12],['Machine Romanian Deadlift',8,12],['Leg Extension',12,15],
+    ['Hamstring Curl',10,15],['Standing Calf Raise',12,20],['Cable Crunch',12,20]]]
+];
+function addGroup(){
+  const G=S.groups||(S.groups=[]),first=!G.length;
+  const g={id:uid(),name:first?'Everyone':'New group',people:first?S.people.map(p=>p.id):[],workouts:first?S.workouts.map(w=>w.id):[],
+    program:first&&S.program?JSON.parse(JSON.stringify(S.program)):{name:'',weeks:[]},week:first?S.settings.week||1:1,start:'',presets:{},...(first&&S.schedule?{schedule:JSON.parse(JSON.stringify(S.schedule))}:{})};
+  G.push(g);return g;
+}
+const hybridGroup=()=>S.groups?.find(g=>g.program.hybrid);
+function installHybrid(){
+  if(hybridGroup())return;
+  if(S.session)return alert('Finish the active workout first.');
+  if(!confirm('Add a Hybrid PPL group with the current members and presets? Existing plans stay available. Matching exercise names share weights and equipment.'))return;
+  const members=gPeople().map(p=>p.id),presets={...grp()?.presets};
+  if(!grp())addGroup(); // Keep the original crew, templates and any dated overrides in Everyone.
+  const g=addGroup(),targets={};
+  g.name='Hybrid PPL';g.people=members;g.presets=presets;
+  const weeks=['2-3','2-3','1-2','1-2','1-2','3-4','2','2','1-2','1-2','1-2','3-4'].map((rir,i)=>{
+    const deload=i===5||i===11;
+    return {phase:deload?'DELOAD':i<2?'BASELINE':'PROGRESSION',
+      note:rir+' RIR'+(deload?', lighter load':'')+' | Tuesday: 3-4 RIR | Thursday / weekend: rest'};
+  });
+  g.program={name:'Hybrid PPL',weeks,deloadPct:10,hybrid:targets};
+  function exercise([name,reps,top]){
+    let e=S.exercises.find(x=>x.name.trim().toLowerCase()===name.toLowerCase());
+    if(!e){
+      const pl=name.includes('Barbell');
+      e={id:uid(),name,pl,bar:pl?BAR[unit()]:0,sets:3,reps,top};
+      S.exercises.push(e);
+    }
+    targets[e.id]={sets:3,reps,top};
+    return e.id;
+  }
+  function workout(name,ex,weeks){
+    const w={id:uid(),name,ex,weeks,hybridDay:name.split(' ')[0]};
+    S.workouts.push(w);g.workouts.push(w.id);
+  }
+  const all=weeks.map((_,i)=>i+1);
+  for(const [name,moves] of HYBRID_DAYS){
+    const ids=moves.map(exercise);
+    if(name.startsWith('Friday')){
+      workout(name,ids,all.slice(0,6));
+      workout(name,[exercise(['Leg Press',8,12]),...ids.slice(1)],all.slice(6));
+    }else workout(name,ids,all.slice());
+  }
+  U.openG=null;S.group=g.id;U.present=null;U.workout=null;U.week=null;U.previewWeek=null;
+  save(1);render();
+}
+// Keep group targets separate from the shared exercise's normal rep range.
+function prescribed(e,plan){
+  const target=e&&plan?.hybrid?.[e.id];
+  return target?{...e,...target}:e;
+}
+const sessionEx=id=>prescribed(E(id),S.session);
+const increment=e=>e.inc??(e.top>e.reps?(unit()==='kg'?2.5:5):0);
+function hybridLoad(e,pid,plan){
+  const w=e.nw?0:wOf(pid,e.id);
+  if(!w||!plan.deload)return w;
+  return Math.max(e.pl?e.bar:0,Math.round(w*plan.k*Q)/Q);
+}
+function activeWeight(pid,id){
+  const s=S.session;
+  if(!s?.hybrid)return wOf(pid,id);
+  return s.link?.weights?.[id]?.[pid]??activeBase(s,pid,id);
+}
+function activeBase(s,pid,id){
+  return s.deload?s.reduced[id][pid]:own(pid,id)||+s.presets[id]||0;
+}
+function earned(s,e,row,reps,loads){
+  if(!s.hybrid?.[e.id]||s.deload||e.nw||!(increment(e)>0)||!Number.isInteger(e.sets)||e.sets<1)return false;
+  const target=Math.max(e.reps,e.top||0),history=s.loads?.[e.id]?.[row.pid];
+  return target>0&&row.w>0&&reps.length===e.sets&&loads.length===e.sets&&
+    reps.every((r,j)=>Number.isFinite(r)&&r>=target&&loads[j]===row.w&&history?.[j]?.requested===row.w);
+}
+
 /* ---------- one-rep-max suggestions ---------- */
 // Reps in reserve for this week and workout, read from text such as "2-3 RIR · Tuesday 3-4 RIR". Defaults to 2.
 function effort(note,wname){
@@ -219,6 +316,7 @@ function stepFor(ex,w){
   return unit()==='lb'?(w<40?2.5:5):(w<20?1:2.5);
 }
 function suggest(ex,pid,s){
+  if(s?.hybrid)return 0;
   const o=ormOf(pid,ex.id);if(!o||ex.nw)return 0;
   const w=o*factor(ex,s),st=stepFor(ex,w);
   return Math.max(ex.pl?ex.bar:0,Math.round(w/st)*st);
@@ -228,7 +326,7 @@ function suggest(ex,pid,s){
 //  - at or above the top of the range: the estimate can only rise, and takes effect next workout
 //  - inside the range: no change, unless there is no estimate yet or the weight was set by hand
 function learn(ex,pid,w,r,s,manual){
-  if(ex.nw||!(w>0))return '';
+  if(s?.hybrid||ex.nw||!(w>0))return '';
   const o=ormOf(pid,ex.id);let n=o;
   if(r<ex.reps)n=w*(1+r/30);
   else if(r>=topOf(ex))n=Math.max(o,w*(1+(r+rirOf(s))/30)/((s&&!s.pct&&s.k)||1));
@@ -301,11 +399,11 @@ function plan(list,bar){
 // what to do to the bar after lifter r, e.g. "pull 25 + 10" or "pull 10 ×2, add 2.5"
 function changeTxt(r,b){
   const f=a=>b?`<b>${plateList(a)}</b>`:plateList(a),t=[];
-  if(r.pull.length)t.push('pull '+f(r.pull));
+  if(r.pull.length)t.push('pull '+f(r.pull.slice().reverse()));
   if(r.add.length)t.push('add '+f(r.add));
   return t.length?t.join(', ')+' per side':'no plate change';
 }
-function lifters(ex){return S.session.present.map(P).filter(Boolean).map(p=>({pid:p.id,name:p.name,w:ex.nw?0:wOf(p.id,ex.id)})).sort((a,b)=>b.w-a.w)}
+function lifters(ex){return S.session.present.map(P).filter(Boolean).map(p=>({pid:p.id,name:p.name,w:ex.nw?0:activeWeight(p.id,ex.id)})).sort((a,b)=>b.w-a.w)}
 function rowsFor(ex){const l=lifters(ex);return ex.pl&&!ex.nw?plan(l,ex.bar):{rows:l.map(x=>({...x,pull:[],add:[],stack:[],actual:x.w})),moved:0}}
 const actualW=(ex,pid)=>ex.nw?0:(rowsFor(ex).rows.find(r=>r.pid===pid)||{actual:0}).actual;
 function tips(ex){
@@ -325,8 +423,14 @@ function tips(ex){
 }
 function plateList(a){
   if(!a.length)return'nothing';
-  const m=new Map();a.forEach(w=>m.set(w,(m.get(w)||0)+1));
-  return[...m].map(([w,n])=>fmt(w)+(n>1?' ×'+n:'')).join(' + ');
+  // Combine only adjacent duplicates. Preserve the order on the sleeve.
+  const runs=[];
+  for(const w of a){
+    const last=runs[runs.length-1];
+    if(last&&last[0]===w)last[1]++;
+    else runs.push([w,1]);
+  }
+  return runs.map(([w,n])=>fmt(w)+(n>1?' ×'+n:'')).join(' + ');
 }
 function barSVG(stack,hl,rows=[],pid="",exercise=""){
   // A single sleeve, viewed from its free end. Draw inside to outside so
@@ -1702,7 +1806,11 @@ function vStart(){
   <div class="chips">${vis.map(w=>`<button class="chip ${w.id===U.workout?'on':''}" data-act="pickW" data-id="${w.id}">${esc(w.name)}</button>`).join('')||'<span class="mut">No workouts here. Check Plan → Setup.</span>'}</div>
   <h2>Who's here</h2><div class="chips">${ppl.map(p=>`<button class="chip ${U.present.includes(p.id)?'on':''}" data-act="togP" data-id="${p.id}">${esc(p.name)}</button>`).join('')}</div>
   <div style="height:22px"></div>
-  <button class="btn" data-act="start" ${U.workout&&U.present.length?'':'disabled'}>Start workout</button>`;
+  <button class="btn" data-act="start" ${U.workout&&U.present.length?'':'disabled'}>Start workout</button>
+  ${S.settings.syncUrl&&hybridGroup()?`<details class="card" style="margin-top:12px"><summary>Join a shared workout</summary>
+    <label class="f" for="barJoin">Your code from the host phone</label>
+    <div class="row"><input id="barJoin" class="grow" maxlength="18" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="12-character code">
+    <button class="btn sm" data-act="joinBar">Join</button></div></details>`:''}`;
 }
 // Plates per side that come closest to a weight on a standard bar. Only for drawing the 3D bar on
 // exercises without plate math; the workout card and the log never use it.
@@ -1746,22 +1854,217 @@ function sessionDemo(ex,rows,hi,sets,bar=''){
 function rememberLoad(s,ex,pid,index){
   const row=rowsFor(ex).rows.find(r=>r.pid===pid);
   const byPerson=((s.loads??={})[ex.id]??={});
-  (byPerson[pid]??=[])[index]=demoLoad(ex,row,index+1);
+  const load=demoLoad(ex,row,index+1);
+  if(s.hybrid)load.requested=row.w;
+  (byPerson[pid]??=[])[index]=load;
   return row.actual;
 }
+
+
+/* ---------- Shared bar (optional, Hybrid PPL only) ---------- */
+// The host owns Finish and the normal offline log queue. Never put a role
+// code, live set or session in cfg(). Linked weight edits stay local until Finish.
+function barPanel(s){
+  if(!s.hybrid||!S.settings.syncUrl||!s.week||s.present.length<2)return '';
+  const link=s.link;
+  if(!link){
+    const started=Object.values(s.sets).some(sets=>Object.values(sets).some(a=>a.length));
+    return started?'':`<button class="btn sm ghost" data-act="startBar">${U.barSending?'Connecting…':'Link phones'}</button>
+      <span class="sm mut">Optional · start before the first set</span>`;
+  }
+  const status=link.closed?'Rotation ended. Finish to save.':U.barSending?'Saving…':U.barError||'Linked · '+(link.host?'Host phone':P(link.me).name);
+  return `<div class="card" style="padding:10px 12px;margin-bottom:8px"><div class="row">
+    <div role="status" class="grow sm">${esc(status)}</div>
+    ${link.host&&!link.closed?'<button class="btn sm ghost" data-act="codes">Codes</button>':''}
+    ${link.host?'<button class="btn sm ghost" data-act="soloBar">One phone</button>':''}</div>
+    ${link.host&&U.codes&&!link.closed?`<p class="sm mut">Give each lifter their code for Today → Join. Keep these private.</p>
+      ${s.present.map((id,i)=>`<div class="row"><span class="grow">${esc(P(id).name)}</span><code style="user-select:all">${esc(link.codes[i])}</code></div>`).join('')}`:''}</div>`;
+}
+function barCan(pid){
+  const link=S.session?.link;
+  return !link||(!link.closed&&(link.host||pid===link.me));
+}
+function barWaiting(){
+  return U.sheet||U.reps||document.activeElement?.tagName==='INPUT';
+}
+function barSoft(){
+  if(!barWaiting()&&S.tab==='today')render();
+}
+function barKey(){
+  const bytes=window.crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+}
+function boardSession(b){
+  const group=S.groups.find(g=>g.id===b.group);
+  const workout=S.workouts.find(w=>w.id===b.workout);
+  if(!group?.program?.hybrid||!workout||b.ts!==S.cfgTs||b.present.some(id=>!P(id))||b.moves.some(m=>!E(m.id)))
+    throw Error('Sync the same Hybrid PPL setup as the host first.');
+  S.group=group.id;U.week=b.week;U.workout=b.workout;U.present=b.present.slice();
+  const phase=group.program.weeks[b.week-1],ex=b.moves.map(m=>m.id);
+  return {id:uid(),name:'Wk '+b.week+' · '+workout.name,date:b.date,groupId:b.group,workoutId:b.workout,
+    week:b.week,day:workout.hybridDay||workout.name.split(' ')[0],note:phase.phase+' · '+phase.note,
+    present:b.present,ex,cur:b.cur,ov:{},msg:{},presets:{...group.presets},...loadPlan(phase,workout)};
+}
+function acceptBoard(s,b){
+  const link=s.link;
+  link.revision=b.revision;link.closed=b.closed;
+  s.sets={};s.sw={};s.loads={};s.cur=b.cur;
+  link.weights={};
+  for(const m of b.moves){
+    const id=m.id,ex=sessionEx(id);
+    s.sets[id]={};s.sw[id]={};s.loads[id]={};link.weights[id]={};
+    s.present.forEach((pid,i)=>{
+      link.weights[id][pid]=m.weights[i];
+      s.sets[id][pid]=m.sets[i].map(entry=>entry[0]);
+      s.sw[id][pid]=m.sets[i].map(entry=>entry[1]);
+      s.loads[id][pid]=m.sets[i].map(([,actual,requested,stack],j)=>({
+        ...demoLoad(ex,{actual,stack},j+1),requested
+      }));
+    });
+  }
+  U.sel=null;U.barError='';
+  save();
+}
+function releaseWeights(s){
+  // A lighter deload never changes the crew's normal weights.
+  if(s.deload){s.reduced=s.link.weights;return false}
+  let dirty=false;
+  for(const id of s.ex)for(const pid of s.present){
+    const w=s.link.weights[id][pid];
+    if(!E(id).nw&&activeBase(s,pid,id)!==w){
+      (S.weights[pid]??={})[id]=w;dirty=true;
+    }
+  }
+  return dirty;
+}
+function dropGuest(message){
+  S.session=null;U.sel=null;U.barError='';U.reps=null;U.sheet=null;
+  save();render();sync();later();
+  if(message)alert(message);
+}
+async function openBar(join){
+  const s=S.session,url=S.settings.syncUrl;
+  if(U.barSending||!url||join&&s||!join&&(!s?.hybrid||s.link))return;
+  const code=join?$('#barJoin').value.toUpperCase().replace(/[\s-]/g,''):'';
+  if(join&&!/^[A-F0-9]{12}$/.test(code))return alert('Enter the 12 characters from the host phone.');
+  if(!join&&Object.values(s.sets).some(st=>Object.values(st).some(a=>a.length)))return alert('Link phones before logging sets.');
+  if(busy)return alert('Wait for crew sync to finish and try again.');
+  if(join)$('#barJoin').blur?.();
+  U.barSending=true;
+  try{
+    await sync();
+    if(S.session!==s||S.settings.syncUrl!==url)return;
+    if(!S.cfgTs||S.cfgDirty||S.needInit||U.conflict!=null)throw Error('Finish crew sync before linking phones.');
+    let body;
+    if(join)body={key:code,op:'read'};
+    else{
+      if(!s.pendingHost){s.pendingHost=barKey();save()}
+      body={key:s.pendingHost,op:'start',ts:S.cfgTs,group:s.groupId,workout:s.workoutId,
+        week:s.week,date:s.date,present:s.present,ex:s.ex,cur:s.cur,
+        weights:s.ex.map(id=>s.present.map(pid=>E(id).nw?0:activeWeight(pid,id)))};
+    }
+    const result=await call({action:'sharedBar',...body});
+    if(S.session!==s||S.settings.syncUrl!==url)return;
+    const b=result.board;
+    if(!b||b.closed)throw Error('This rotation has ended.');
+    if(join&&result.seat<0)throw Error('Use an individual invitation.');
+    const live=join?boardSession(b):s;
+    live.link={host:!join,key:body.key,me:b.present[result.seat],codes:result.codes};
+    delete live.pendingHost;
+    S.session=live;S.tab='today';U.codes=!join;
+    acceptBoard(live,b);
+  }catch(e){alert('Could not link phones. '+e.message)}
+  finally{U.barSending=false;if(S.session?.link)render();else barSoft()}
+}
+// Polls never replace a focused input. Every write carries the revision the
+// lifter saw, so a slow response or duplicated tap cannot log the next turn.
+async function barRequest(change){
+  const s=S.session,link=s?.link;
+  if(!link||link.closed||U.barSending||!change&&(U.barPolling||barWaiting()||document.hidden))return false;
+  const rev=link.revision;
+  if(change){U.barSending=true;render()}else U.barPolling=true;
+  let repaint=!!change;
+  try{
+    const result=await call({action:'sharedBar',key:link.key,revision:rev,op:'read',...change});
+    if(S.session!==s||s.link!==link||rev!==link.revision||!change&&(U.barSending||barWaiting()))return false;
+    const b=result.board;
+    U.barOffline=false;
+    if(U.barError){U.barError='';repaint=true}
+    if(b.revision!==rev){
+      repaint=true;
+      if(b.closed&&!link.host){dropGuest('The host ended the shared rotation.');return false}
+      acceptBoard(s,b);
+    }
+    if(change&&!result.updated){
+      U.barError='Updated on another phone. Check the current turn before trying again.';
+      return false;
+    }
+    return true;
+  }catch(e){
+    if(S.session===s&&s.link===link&&(change||!U.barSending&&link.revision===rev)){
+      U.barOffline=true;
+      const msg='Link paused · '+e.message;
+      repaint=U.barError!==msg||repaint;U.barError=msg;
+    }
+    return false;
+  }finally{
+    if(change)U.barSending=false;else U.barPolling=false;
+    if(change&&S.session===s)render();
+    else if(repaint)barSoft();
+  }
+}
+function pollBar(){if(S.session?.link)barRequest()}
+setInterval(pollBar,4500);
+window.addEventListener('online',pollBar);
+document.addEventListener('visibilitychange',pollBar);
+
+
+// Joining is optional. If the gym loses signal, the host can keep the last
+// confirmed sets and finish offline with the existing local workout queue.
+async function onePhone(){
+  const s=S.session,link=s?.link;
+  if(!link?.host||U.barSending)return;
+  if(!confirm('End sharing and continue on this phone? Have everyone stop logging first.'))return;
+  if(!link.closed&&!await barRequest({op:'close'})){
+    if(!U.barOffline||!confirm('Connection unavailable. Only sets already visible on this phone will be kept. Check the sets with the crew and finish on this phone only?'))return;
+    S.retireBar={key:link.key,url:S.settings.syncUrl};
+  }
+  const dirty=releaseWeights(s);
+  delete s.link;U.codes=false;U.barError='';save(dirty);render();
+}
+function linkedSet(s,ex,pid,j){
+  if(!barCan(pid))return;
+  const a=s.sets[ex.id][pid];
+  if(j===a.length){
+    if(ex.pl&&!ex.nw&&s.present.some(id=>!activeWeight(id,ex.id)))return alert('Set each lifter’s weight before the first set.');
+    const rows=rowsFor(ex).rows;
+    const min=Math.min(...rows.map(r=>s.sets[ex.id][r.pid].length));
+    if(rows.find(r=>s.sets[ex.id][r.pid].length===min)?.pid!==pid)return alert('Wait for the current lifter to finish.');
+  }
+  U.reps={pid,j,val:a[j]??tapReps(ex),newSet:j===a.length};
+  render();
+}
+function sendReps(s,rp,reps){
+  const ex=sessionEx(s.cur),row=rowsFor(ex).rows.find(r=>r.pid===rp.pid);
+  U.reps=null;
+  return barRequest({op:'reps',exercise:s.cur,pid:rp.pid,index:rp.j,reps,stack:row.stack,actual:row.actual});
+}
+
 
 function vSession(){
   const s=S.session;s.ex=s.ex.filter(E);
   if(!s.ex.length)return `<h1>${esc(s.name)}</h1><div class="card empty">This workout has no exercises.<br><br><button class="btn ghost" data-act="finish">End workout</button></div>`;
-  const ex=E(s.cur)||E(s.ex[0]);s.cur=ex.id;
+  const ex=sessionEx(s.cur)||sessionEx(s.ex[0]);s.cur=ex.id;
   const sets=s.sets[ex.id]||(s.sets[ex.id]={});
   const rows=rowsFor(ex).rows,cnt=r=>(sets[r.pid]||[]).length,bb=!!ex.pl&&!ex.nw;
-  const info=pid=>{if(ex.nw)return '';const o=ormOf(pid,ex.id),sg=suggest(ex,pid,s),m=((s.msg||{})[ex.id]||{})[pid];
+  const info=pid=>{if(ex.nw||s.hybrid)return '';const o=ormOf(pid,ex.id),sg=suggest(ex,pid,s),m=((s.msg||{})[ex.id]||{})[pid];
     return (o?`<div class="sm mut">Est. 1-rep max ${fmt(o)} ${unit()} · suggested ${fmt(sg)} ${unit()}${isOv(s,ex.id,pid)?' · set by hand':''}</div>`:'')+(m?`<div class="sm" style="color:var(--acc);margin-top:4px">${esc(m)}</div>`:'')};
   const min=Math.min(...rows.map(cnt)),up=rows.findIndex(r=>cnt(r)===min&&cnt(r)<ex.sets);
   let hi=U.sel?rows.findIndex(r=>r.pid===U.sel):up;if(hi<0)hi=up;
+  const guest=s.link&&!s.link.host;
+  const missing=s.link&&bb&&rows.some(r=>!r.w);
   const any=rows.some(r=>cnt(r)>0);
-  const chips=s.ex.map(id=>{const e=E(id),st=s.sets[id]||{},done=s.present.every(p=>(st[p]||[]).length>=e.sets);
+  const chips=s.ex.map(id=>{const e=sessionEx(id),st=s.sets[id]||{},done=s.present.every(p=>(st[p]||[]).length>=e.sets);
     return `<button class="chip ${id===ex.id?'on':''} ${done?'done':''}" data-act="exSel" data-id="${id}">${esc(e.name)}</button>`}).join('');
   // When the exercise has an animation, the bar picture is drawn with it instead of inside the lifter's card.
   const withDemo=!!animKey(ex);let hero,barPic='';
@@ -1769,7 +2072,8 @@ function vSession(){
   else{
     const r=rows[hi],n=rows.length,nx=rows[(hi+1)%n],off=r.pull.length;let act='';
     if(bb){
-      if(!any&&hi===0)act=`Load ${plateList(r.stack)} per side`;
+      if(missing)act='Enter all starting weights in the rotation below';
+      else if(!any&&hi===0)act=r.stack.length?`Load ${plateList(r.stack)} per side`:'Use the empty bar';
       else if(n>1){act=changeTxt(rows[(hi-1+n)%n]);act=act[0].toUpperCase()+act.slice(1)}
     }
     if(bb)barPic=barSVG(r.stack,off,rows,r.pid,ex.id);
@@ -1783,23 +2087,26 @@ function vSession(){
       <div class="row" style="margin-top:12px"><div class="sets grow">${bubbles(r,ex,sets)}</div><span class="mut sm">${ex.sets} × ${rng(ex)}</span></div>
     </div>`;
   }
+  if(guest&&hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">All sets logged for ${esc(ex.name)}</div><div class="mut sm">The host chooses the next exercise.</div></div>`;
   let list='';
   rows.forEach((r,i)=>{
-    list+=`<div class="lift ${i===hi?'sel':''}" data-act="sel" data-pid="${r.pid}"><div class="row"><div class="grow b">${esc(r.name)}</div>${ex.nw?'':`<button class="wt" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):'set'} <span class="mut sm">${r.w?unit():''}</span></button>`}</div>
+    list+=`<div class="lift ${i===hi?'sel':''}" data-act="sel" data-pid="${r.pid}"><div class="row"><div class="grow b">${esc(r.name)}</div>${ex.nw?'':`<button class="wt" data-act="wEdit" data-pid="${r.pid}">${r.w?fmt(r.actual):s.hybrid?'+ Add weight':'set'} <span class="mut sm">${r.w?unit():''}</span></button>`}</div>
       ${info(r.pid)}
       <div class="sets" style="margin-top:10px">${bubbles(r,ex,sets)}</div></div>`;
     if(bb&&rows.length>1){
       list+=`<div class="strip">${i<rows.length-1?'↓':'↺'} <span>${changeTxt(r,1)}${i<rows.length-1?'':' for '+esc(rows[0].name)}</span></div>`;
     }else list+='<div style="height:8px"></div>';
   });
-  const tp=tips(ex).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
-  return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">Finish</button></div>
+  const tp=(s.link?[]:tips(ex)).map(t=>`<div class="card tip"><div class="row"><div class="grow sm"><span class="tag">Tip</span><br>${esc(t.name)} at <b>${fmt(t.to)}</b> instead of ${fmt(t.from)} means ${t.save} fewer plate${t.save>1?'s':''} per side to swap.</div><button class="btn sm ghost" data-act="tip" data-pid="${t.pid}" data-w="${t.to}">Use ${fmt(t.to)}</button></div></div>`).join('');
+  return `<div class="row" style="margin:6px 2px 12px"><h1 class="grow" style="margin:0;font-size:22px">${esc(s.name)}</h1><button class="btn sm" data-act="finish">${guest?'Leave':'Finish'}</button></div>
+  ${barPanel(s)}
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
+  ${s.hybrid?`<div class="sm" style="margin-bottom:12px">${s.deload?'Deload · Weight edits last for this session only.':!ex.nw&&s.hybrid[ex.id]&&increment(ex)>0?`All ${ex.sets} sets at ${Math.max(ex.reps,ex.top||0)}+ reps with the prescribed weight earn +${fmt(increment(ex))} ${unit()} next time.`:'No automatic increase for this exercise.'}</div>`:''}
   <div class="chips scroll">${chips}</div>
   ${sessionDemo(ex,rows,hi,sets,barPic)}
   ${hero}
   <h2>${ex.nw?'Rotation':'Rotation, heaviest first'}</h2>${list}${tp}
-  <p class="mut sm" style="text-align:center">Tap a circle to log a set at the planned reps. Tap it again to enter the reps you actually did; the suggested weight adjusts from that. Tap a weight to set it by hand.</p>`;
+  <p class="mut sm" style="text-align:center">${s.link?'Tap your next circle to enter reps. The host switches exercises and finishes for everyone.':'Tap a circle to log the planned reps. Tap again to enter the actual reps. Tap a weight to change it.'}</p>`;
 }
 function bubbles(r,ex,sets){
   const a=sets[r.pid]||[];let h='';
@@ -1814,7 +2121,7 @@ V.people=()=>`<h1>Crew</h1>
       <select id="memberModel" data-bind="people.${i}.model"><option value="male">Male</option><option value="female" ${p.model==='female'?'selected':''}>Female</option></select>
       <h2 style="margin-left:0">Weights (${unit()})</h2><div class="row sm mut"><span class="grow">Exercise</span><span style="width:84px">Working</span><span style="width:84px">1-rep max</span></div>
       ${S.exercises.filter(e=>!e.nw).map(e=>`<div class="row" style="margin-top:8px"><span class="grow sm">${esc(e.name)}</span><input style="width:84px" inputmode="decimal" data-num data-bind="weights.${p.id}.${e.id}" value="${own(p.id,e.id)||''}" placeholder="${preset(e.id)?fmt(preset(e.id)):'—'}"><input style="width:84px" inputmode="decimal" data-num data-bind="orm.${p.id}.${e.id}" value="${ormOf(p.id,e.id)||''}" placeholder="auto"></div>`).join('')}
-      <p class="mut sm">Leave 1-rep max empty and the app estimates it from the first set logged. Once it has one, it suggests the working weight at the start of each workout.</p>
+      <p class="mut sm">${gProgram()?.hybrid?'Hybrid PPL uses working weights. Maximums are kept for other programs.':'Leave 1-rep max empty to estimate it from logged sets and suggest working weights.'}</p>
       <button class="btn danger" data-act="delP" data-id="${p.id}" style="margin-top:8px">Remove ${esc(p.name)}</button></div>`:''}</div>`).join('')}
   <div class="card"><div class="row"><input id="newP" placeholder="Add a name" autocomplete="off"><button class="btn sm" data-act="addP">Add</button></div></div>`;
 // Use date-only UTC arithmetic so DST never moves a workout into the next day.
@@ -1828,9 +2135,10 @@ function datedPlan(date){
   const week=start?Math.floor((Date.parse(date)-Date.parse(start))/6048e5)+1:Math.max(1,Math.min(weeks.length||1,(grp()?grp().week:S.settings.week)||1));
   const phase=weeks[week-1],outside=weeks.length&&start&&!phase;
   const choices=gWorkouts().filter(w=>!outside&&(!phase||!w.weeks?.length||w.weeks.includes(week)));
-  const entry=schedule()[date],rest=entry?.rest;
+  const entry=schedule()[date];
   const assigned=choices.find(w=>w.id===entry?.id);
-  const workout=rest?null:assigned||choices.find(w=>dayOf(w)===day);
+  const workout=entry?.rest?null:assigned||choices.find(w=>dayOf(w)===day);
+  const rest=entry?.rest||!!(phase&&gProgram().hybrid&&!workout);
   const custom=assigned&&entry.ex?.filter(E);
   const ids=custom?.length?custom:(workout?.ex||[]).filter(E);
   return {week,phase,outside,choices,entry,rest,workout,ids};
@@ -1849,7 +2157,9 @@ function planOptions(rows,id){
   return rows.map(r=>`<option value="${esc(r.id)}" ${r.id===id?'selected':''}>${esc(r.name)}</option>`).join('');
 }
 function loadPlan(phase,w){
-  return {pct:+phase?.pct||0,k:/deload/i.test(phase?.phase) ? .9 : 1,rir:effort(phase?.note,w?.name)};
+  const pr=gProgram(),deload=/deload/i.test(phase?.phase);
+  if(pr?.hybrid)return {hybrid:pr.hybrid,deload,k:deload?1-(pr.deloadPct??10)/100:1};
+  return {pct:+phase?.pct||0,k:deload ? .9 : 1,rir:effort(phase?.note,w?.name)};
 }
 function calendarView(){
   const date=U.date||today(),now=today(),first=date.slice(0,8)+'01',d=new Date(first);
@@ -1858,9 +2168,9 @@ function calendarView(){
   for(const month=d.getUTCMonth();d.getUTCMonth()===month;d.setUTCDate(d.getUTCDate()+1)){
     const key=isoDay(d),plan=datedPlan(key),a=plan.workout;
     const title=plan.rest?'Rest':a?.name||'';
-    const short=title.replace(/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b[\s·:–-]*/i,'')||title;
+    const short=title.replace(/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b[\s·:—–-]*/i,'')||title;
     cells+=`<button class="day ${a?'lift':''} ${key===now?'now':''}" data-act="planDate" data-date="${key}"
-      aria-pressed="${date===key}" aria-label="${key} ${esc(title)}">${d.getUTCDate()}<small>${esc(short)}</small></button>`;
+      aria-pressed="${date===key}" aria-label="${key} ${esc(title)}">${d.getUTCDate()}<small>${short==='Accessories'?'Acc.':esc(short)}</small></button>`;
   }
   const people=gPeople(),person=people.find(p=>p.id===U.forecast)||people[0];
   const params=loadPlan(phase,w);
@@ -1875,14 +2185,14 @@ function calendarView(){
     ${phase?`<p class="sm">Week ${week} · ${esc([phase.phase,phase.pct?phase.pct+'% of 1RM':'',phase.note].filter(Boolean).join(' · '))}</p>`:''}
     ${outside?'<p class="sm mut">Outside the group’s program dates.</p>':''}
     <label class="f" for="dayWorkout">Workout for this date</label>
-    <select id="dayWorkout" data-plan="assign"><option value="">Follow weekly plan</option><option value="rest" ${rest?'selected':''}>Rest day</option>${planOptions(choices,entry?.id)}</select>
+    <select id="dayWorkout" data-plan="assign"><option value="">Follow weekly plan</option><option value="rest" ${entry?.rest?'selected':''}>Rest day</option>${planOptions(choices,entry?.id)}</select>
     ${entry?.id&&!choices.some(x=>x.id===entry.id)?'<div class="sm mut">The assigned workout is unavailable this week. Using the weekly plan.</div>':''}
     ${entry?`<button class="jump" data-act="resetDate">Restore weekly plan</button>`:''}
     ${w?`<h3>${esc(w.name)}</h3>
       ${person?`<div class="row"><label class="sm mut grow" for="forecast">Starting load (${unit()})</label><select id="forecast" data-plan="forecast">${planOptions(people,person.id)}</select></div>`:''}
       ${ids.map((id,i)=>{
-        const e=E(id),load=person&&!e.nw&&(suggest(e,person.id,params)||wOf(person.id,id));
-        return `<div class="exerciseLine"><div class="grow"><b>${i+1}. ${esc(e.name)}</b><div class="mut sm">${e.sets} × ${rng(e)}${e.nw?' · Bodyweight':load?' · '+fmt(load)+' '+unit():''}</div></div>
+        const e=prescribed(E(id),params),load=e.nw?'Bodyweight':person&&previewLoads(e,people,params)[person.id];
+        return `<div class="exerciseLine"><div class="grow"><b>${i+1}. ${esc(e.name)}</b><div class="mut sm">${e.sets} × ${rng(e)}${load?' · '+load:''}</div></div>
           <button data-act="dateExercise" data-i="${i}" data-op="up" aria-label="Move up" ${i?'':'disabled'}>↑</button>
           <button data-act="dateExercise" data-i="${i}" data-op="down" aria-label="Move down" ${i+1===ids.length?'disabled':''}>↓</button>
           <button data-act="dateExercise" data-i="${i}" data-op="remove" aria-label="Remove exercise" ${ids.length===1?'disabled':''}>×</button></div>`;
@@ -1908,7 +2218,7 @@ function maxView(){
     <div class="maxLine sm mut"><span>${byPerson?'Exercise':'Member'}</span><span>Working</span><b>1RM (${unit()})</b></div>
     ${rows.map(({p,e,name,max})=>`<div class="maxLine"><span>${esc(name)}</span><span>${wOf(p.id,e.id)||'—'}</span>
       <input data-max data-num inputmode="decimal" aria-label="${esc(p.name+' '+e.name+' one-rep max in '+unit())}" data-bind="orm.${p.id}.${e.id}" placeholder="Auto" value="${max||''}"></div>`).join('')}
-    <p class="sm mut">Edit a max to update future suggestions. Leave it blank to estimate from logged sets. Maxes follow each member across groups.</p></div>`;
+    <p class="sm mut">${gProgram()?.hybrid?'Hybrid PPL uses working weights. Edit those under Crew.':'Edit a max to update future suggestions. Leave it blank to estimate from logged sets.'} Maxes follow each member across groups.</p></div>`;
 }
 V.workouts=()=>{
   const section=U.plan||'calendar',groups=S.groups||[];
@@ -1917,7 +2227,57 @@ V.workouts=()=>{
     ${section==='max'?maxView():section==='setup'?setupView():calendarView()}`;
 };
 
-const setupView=()=>`${groupsView()}<h2>Workouts</h2>
+// A preview uses today's prescriptions. Future increases depend on the actual sets logged.
+function previewLoads(e,people,params){
+  const list=people.map(({id:pid})=>{
+    const w=params.hybrid?hybridLoad(e,pid,params):suggest(e,pid,params)||wOf(pid,e.id);
+    return {pid,w,actual:w};
+  });
+  const rows=params.hybrid&&e.pl?plan(list,e.bar).rows:list;
+  return Object.fromEntries(rows.map(({pid,w,actual})=>[
+    pid,w?fmt(actual)+' '+unit()+(actual!==w?' (closest to '+fmt(w)+')':''):''
+  ]));
+}
+function hybridPreview(){
+  const g=grp(),pr=g.program,week=+U.previewWeek||wk(),phase=pr.weeks[week-1],people=gPeople();
+  const date=day=>g.start?isoDay(new Date(Date.parse(g.start)+((week-1)*7+(day+6)%7)*864e5)):'';
+  const days=gWorkouts().filter(w=>!w.weeks?.length||w.weeks.includes(week));
+  return `<label class="f" for="previewWeek">Weekly template</label>
+    <select id="previewWeek" data-plan="previewWeek">${pr.weeks.map((w,i)=>`<option value="${i+1}" ${i+1===week?'selected':''}>Week ${i+1} · ${esc(w.phase)}</option>`).join('')}</select>
+    <p class="sm">${esc(phase.note)}</p>
+    ${days.map(w=>{
+      const params=loadPlan(phase,w),day=dayOf(w),when=day<0?'':date(day);
+      return `<details><summary>${esc(w.name)}${when?`<span class="sm mut"> · ${dayName(when,{month:'short',day:'numeric'})}</span>`:''}</summary>
+        ${w.ex.map(E).filter(Boolean).map(ex=>{
+          const e=prescribed(ex,params),loads=!e.nw&&previewLoads(e,people,params);
+          return `<div class="exerciseLine"><div class="grow"><b>${esc(e.name)}</b> · <span style="white-space:nowrap">${e.sets} × ${rng(e)}</span>
+            <div class="sm mut">${e.nw?'Bodyweight':people.map(p=>esc(p.name)+' '+(loads[p.id]||'—')).join(' · ')}</div></div>
+            <button data-act="editTarget" data-id="${esc(e.id)}" aria-label="Edit ${esc(e.name)}" class="jump">Edit</button></div>`;
+        }).join('')}</details>`;
+    }).join('')}
+    <p class="sm mut">Loads reflect current weights and presets. See Calendar for changes to specific dates.</p>`;
+}
+function hybridCard(){
+  const g=grp(),installed=hybridGroup();
+  if(installed&&installed!==g)return `<button class="btn ghost" data-act="pickG" data-id="${esc(installed.id)}">Open ${esc(installed.name)}</button>`;
+  if(!g?.program.hybrid)return `<div class="card hybrid">
+    <div class="tag">12 weeks · 4 days a week</div><h3>Hybrid PPL</h3>
+    <p class="sm">Push on Monday, accessories on Tuesday, pull on Wednesday and legs on Friday. Deload in weeks 6 and 12.</p>
+    <p class="sm mut">Adds a separate group with the current members. Existing plans stay available.</p>
+    <button class="btn ghost" data-act="hybrid" ${S.session?'disabled':''}>${S.session?'Finish workout to install':'Install 12-week Hybrid PPL'}</button></div>`;
+  const path='groups.'+S.groups.indexOf(g);
+  return `<div class="card hybrid">
+    <div class="tag">Hybrid PPL · 12 weeks</div>
+    <div class="row"><div class="grow"><label class="f" for="hybridStart">Start on a Monday</label>
+      <input id="hybridStart" type="date" data-bind="${path}.start" value="${esc(g.start)}"></div>
+      <div style="width:100px"><label class="f" for="deloadPct">Deload (%)</label>
+      <input id="deloadPct" inputmode="decimal" data-bind="${path}.program.deloadPct" data-num value="${g.program.deloadPct??10}"></div></div>
+    <p class="sm mut">Leave the date blank to select weeks manually on Today. Weeks 6 and 12 reduce working weights by the percentage above.</p>
+    <div id="hybridPreview">${hybridPreview()}</div>
+    <p class="sm">Reach the top of the range on every set with good form at the same prescribed weight to earn an increase. Tap Edit under a day to set the increment.</p>
+  </div>`;
+}
+const setupView=()=>`${hybridCard()}${groupsView()}<h2>Workouts</h2>
   ${S.workouts.map((w,i)=>`<div class="card"><div class="row"><input data-bind="workouts.${i}.name" value="${esc(w.name)}"><button class="x" data-act="delW" data-id="${w.id}">×</button></div>
     <label class="f" style="margin-top:10px">Recurring day for all groups using this workout</label>
     <select aria-label="Recurring day" data-plan="weekday" data-id="${w.id}"><option value="">From workout name</option><option value="-1" ${w.weekday===-1?'selected':''}>Unscheduled</option>
@@ -1926,17 +2286,23 @@ const setupView=()=>`${groupsView()}<h2>Workouts</h2>
     <div style="margin-top:10px"><label class="f">Only in weeks (for example 1-6). Leave empty for every week.</label><input data-weeks="${w.id}" value="${wkStr(w.weeks)}" placeholder="every week"></div></div>`).join('')}
   <button class="btn ghost" data-act="addW">Add workout</button>
   <h2>Exercises</h2>
-  ${S.exercises.map((e,i)=>`<div class="card"><div class="row"><input data-bind="exercises.${i}.name" value="${esc(e.name)}"><button class="x" data-act="delE" data-id="${e.id}">×</button></div>
-    <div class="grid4" style="margin-top:10px"><div><label class="f">Sets</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.sets" value="${e.sets}"></div>
-    <div><label class="f">Reps from</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.reps" value="${e.reps}"></div>
-    <div><label class="f">Reps to</label><input inputmode="numeric" data-num data-int data-bind="exercises.${i}.top" value="${e.top||''}" placeholder="—"></div>
+  ${S.exercises.map((ex,i)=>{
+    const e=prescribed(ex,gProgram()),hybrid=!!gProgram()?.hybrid?.[ex.id];
+    const path=hybrid?'groups.'+S.groups.indexOf(grp())+'.program.hybrid.'+e.id:'exercises.'+i;
+    return `<div class="card" id="exercise-${esc(e.id)}"><div class="row"><input data-bind="exercises.${i}.name" value="${esc(e.name)}"><button class="x" data-act="delE" data-id="${e.id}">×</button></div>
+    ${hybrid?`<p class="sm mut">Hybrid PPL sets, reps and increases apply to this group. Equipment and names are shared.</p>`:''}
+    <div class="grid4" style="margin-top:10px"><div><label class="f">Sets</label><input inputmode="numeric" data-num data-int data-bind="${path}.sets" value="${e.sets}"></div>
+    <div><label class="f">Reps from</label><input inputmode="numeric" data-num data-int data-bind="${path}.reps" value="${e.reps}"></div>
+    <div><label class="f">Reps to</label><input inputmode="numeric" data-num data-int data-bind="${path}.top" value="${e.top||''}" placeholder="—"></div>
     <div><label class="f">Bar (${unit()})</label><input inputmode="decimal" data-num data-bind="exercises.${i}.bar" value="${fmt(e.bar)}"></div></div>
+    ${hybrid&&!e.nw?`<label class="f" for="inc-${esc(e.id)}" style="margin-top:10px">Progression increment (${unit()}, 0 disables)</label>
+      <input id="inc-${esc(e.id)}" inputmode="decimal" data-num data-bind="${path}.inc" value="${increment(e)}">`:''}
     <div class="chips" style="margin-top:10px"><button class="chip ${e.pl?'on':''}" data-act="togPl" data-id="${e.id}">Plate math ${e.pl?'on':'off'}</button><button class="chip ${e.nw?'on':''}" data-act="togNw" data-id="${e.id}">No weight ${e.nw?'on':'off'}</button></div>
     <div class="row" style="margin-top:10px;align-items:flex-end"><div class="grow"><label class="f">Animation</label><select data-bind="exercises.${i}.anim" data-redraw>
       <option value="">Match by name${!e.anim&&animKey(e)?' ('+esc(ANIM[animKey(e)].label)+')':''}</option>
       ${Object.keys(ANIM).map(k=>`<option value="${k}" ${e.anim===k?'selected':''}>${esc(ANIM[k].label)}</option>`).join('')}
       <option value="none" ${e.anim==='none'?'selected':''}>None</option></select></div>
-      <div style="width:84px;flex:none">${animKey(e)?`<button class="previewMove" data-act="previewMove" data-key="${animKey(e)}" aria-label="Preview ${esc(ANIM[animKey(e)].label)}" aria-pressed="false">${animSVG(animKey(e),'b')}<span>Play</span></button>`:''}</div></div></div>`).join('')}
+      <div style="width:84px;flex:none">${animKey(e)?`<button class="previewMove" data-act="previewMove" data-key="${animKey(e)}" aria-label="Preview ${esc(ANIM[animKey(e)].label)}" aria-pressed="false">${animSVG(animKey(e),'b')}<span>Play</span></button>`:''}</div></div></div>`}).join('')}
   <button class="btn ghost" data-act="addE">Add exercise</button>
   <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works). Turn No weight on for bodyweight exercises; the app then tracks reps only.</p>`;
 function groupsView(){
@@ -1946,12 +2312,12 @@ function groupsView(){
     ${U.openG===g.id?`<div style="margin-top:12px"><label class="f">Group name</label><input data-bind="groups.${i}.name" value="${esc(g.name)}">
       <h2 style="margin-left:0">People</h2><div class="chips">${S.people.map(p=>`<button class="chip ${g.people.includes(p.id)?'on':''}" data-act="togGP" data-g="${g.id}" data-id="${p.id}">${esc(p.name)}</button>`).join('')||'<span class="mut sm">Add people under Crew first.</span>'}</div>
       <h2 style="margin-left:0">Workouts</h2><div class="chips">${S.workouts.map(w=>`<button class="chip ${g.workouts.includes(w.id)?'on':''}" data-act="togGW" data-g="${g.id}" data-id="${w.id}">${esc(w.name)}</button>`).join('')}</div>
-      <h2 style="margin-left:0">Program weeks</h2>
+      ${g.program.hybrid?'<p class="sm mut">Select this group at the top of Plan to edit Hybrid PPL dates, deloads and targets.</p>':`<h2 style="margin-left:0">Program weeks</h2>
       <label class="f">Week 1 starts on. With a date, the app picks the week by itself.</label><input type="date" data-bind="groups.${i}.start" value="${esc(g.start||'')}">
       ${g.program.weeks.length?'<div class="row sm mut" style="margin-top:10px"><span style="width:22px">Wk</span><span class="grow">Phase</span><span class="grow">Effort note</span><span style="width:58px">% 1RM</span><span style="width:36px"></span></div>':''}
       ${g.program.weeks.map((w,j)=>`<div class="row" style="margin-top:8px;gap:6px"><span class="sm mut" style="width:22px">${j+1}</span><input data-bind="groups.${i}.program.weeks.${j}.phase" value="${esc(w.phase||'')}" placeholder="Phase"><input data-bind="groups.${i}.program.weeks.${j}.note" value="${esc(w.note||'')}" placeholder="2-3 RIR"><input style="width:58px;flex:none" inputmode="decimal" data-num data-bind="groups.${i}.program.weeks.${j}.pct" value="${w.pct||''}" placeholder="auto"><button class="x" data-act="delWk" data-g="${g.id}" data-j="${j}">×</button></div>`).join('')}
       <button class="btn sm ghost" data-act="addWk" data-g="${g.id}" style="margin-top:10px">Add week</button>
-      <p class="mut sm">Leave % empty and each weight comes from the planned reps and the effort note, such as "2-3 RIR". Enter a % to load that share of each lifter's one-rep max instead.</p>
+      <p class="mut sm">Leave % empty and each weight comes from the planned reps and the effort note, such as "2-3 RIR". Enter a % to load that share of each lifter's one-rep max instead.</p>`}
       <h2 style="margin-left:0">Preset weights (${unit()})</h2>
       ${used.map(e=>`<div class="row" style="margin-top:8px"><span class="grow sm">${esc(e.name)}</span><input style="width:84px" inputmode="decimal" data-num data-bind="groups.${i}.presets.${e.id}" value="${(g.presets&&g.presets[e.id])||''}" placeholder="—"></div>`).join('')||'<p class="mut sm">Pick workouts above to list their exercises here.</p>'}
       <p class="mut sm">A preset is the starting weight for anyone in the group who has no weight of their own on that exercise.</p>
@@ -1973,7 +2339,8 @@ function syncCard(){
   const status=!enabled?'Saved on this device only':pending.join(' · ') || (S.needInit?'Waiting for first sync':'Automatic sync on');
   return `<div class="card"><div class="row"><div class="grow sm" role="status"><b>${status}</b>
     ${enabled&&U.sync?`<div class="mut" style="margin-top:4px">${esc(U.sync)}</div>`:''}</div>
-    ${enabled?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div></div>`;
+    ${enabled?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div>
+    ${S.weekNotice?`<div class="sm" role="status" style="margin-top:10px">${esc(S.weekNotice)} <button class="btn sm ghost" data-act="dismissWeek">Dismiss</button></div>`:''}</div>`;
 }
 V.history=()=>`<h1>Log</h1>
   ${syncCard()}
@@ -2056,6 +2423,12 @@ function render(){
   const oldStage=$('.demoStage'),time=oldStage?.querySelector?.('svg')?.getCurrentTime?.();
   const oldBar=$('svg.bar');
   $('#app').innerHTML=conflictCard()+V[S.tab]();
+  const link=S.session?.link;
+  if(link&&S.tab==='today'){
+    for(const button of document.querySelectorAll('#app [data-act=wEdit], #app [data-act=set], #app [data-act=exSel]')){
+      button.disabled=button.dataset.act==='exSel'?link.closed||!link.host:!barCan(button.dataset.pid);
+    }
+  }
   slidePlates(oldBar,$('svg.bar'));
   const stage=$('.demoStage'),demo=stage?.querySelector?.('svg');
   if(demo?.querySelector('animate,animateTransform')){
@@ -2070,18 +2443,24 @@ function render(){
       <div class="adj"><button data-act="wAdj" data-d="${-st[0]}">−${st[0]}</button><button data-act="wAdj" data-d="${-st[1]}">−${st[1]}</button><button data-act="wAdj" data-d="${st[1]}">+${st[1]}</button><button data-act="wAdj" data-d="${st[0]}">+${st[0]}</button></div>
       <input id="wIn" inputmode="decimal" value="${sh.val||''}" placeholder="Weight in ${unit()}" style="font-size:28px;font-weight:800;text-align:center;padding:14px">
       <div style="height:12px"></div><button class="btn" data-act="wDone">Save weight</button></div></div>`;
-  }else if(U.reps){const rp=U.reps,p=P(rp.pid),e=E(S.session.cur);
+  }else if(U.reps){const rp=U.reps,p=P(rp.pid),e=sessionEx(S.session.cur);
     $('#ov').innerHTML=`<div class="ov" data-act="rClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)} · set ${rp.j+1} · target ${rng(e)}</div><div class="name">${esc(p.name)}: reps done</div>
       <div class="row" style="margin:14px 0"><button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="-1">−</button>
       <input id="rIn" inputmode="numeric" value="${rp.val}" style="font-size:34px;font-weight:800;text-align:center;padding:10px">
       <button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="1">+</button></div>
-      <button class="btn" data-act="rDone">Save reps</button><button class="btn danger" data-act="rClear">Clear this set</button></div></div>`;
+      <button class="btn" data-act="rDone">Save reps</button>${rp.newSet?'':'<button class="btn danger" data-act="rClear">Clear this set</button>'}</div></div>`;
   }else $('#ov').innerHTML='';
 }
 
 /* ---------- actions ---------- */
 const A={
   noop(){},
+  hybrid:installHybrid,
+  startBar(){return openBar(false)},
+  joinBar(){return openBar(true)},
+  codes(){U.codes=!U.codes;render()},
+  soloBar:onePhone,
+  editTarget(d){document.getElementById('exercise-'+d.id)?.scrollIntoView()},
   memberMax(d){U.maxMode='member';U.maxId=d.id;A.planTab({id:'max'})},
   planTab(d){U.plan=d.id;render();window.scrollTo(0,0)},
   planDate(d){U.date=d.date;render()},
@@ -2113,8 +2492,21 @@ const A={
     if(!ids.length)return alert('Add exercises to this workout in Plan first.');
     S.session={id:uid(),date:today(),name:(pw?'Wk '+wk()+' · ':'')+w.name,note:pw?pw.phase+' · '+pw.note:'',present:U.present.slice(),ex:ids,cur:ids[0],sets:{},sw:{},ov:{},msg:{},
       ...loadPlan(pw,w)};
+    const s=S.session;
+    if(s.hybrid){
+      // Freeze this session's targets and presets even when another group is selected.
+      s.hybrid=Object.fromEntries(ids.filter(id=>s.hybrid[id]).map(id=>[id,{...s.hybrid[id]}]));
+      s.presets={...grp().presets};
+      s.workoutId=w.id;s.groupId=grp().id;
+      if(pw){s.week=wk();s.day=w.hybridDay||w.name.split(' ')[0]}
+      if(s.deload){
+        s.reduced={};
+        for(const id of ids)s.reduced[id]=Object.fromEntries(s.present.map(pid=>[pid,hybridLoad(E(id),pid,s)]));
+      }
+      U.sel=null;save();render();return;
+    }
     // Start each lifter at the weight their estimated one-rep max suggests for this week.
-    const s=S.session;let changed=false;
+    let changed=false;
     for(const id of s.ex){const ex=E(id);for(const pid of s.present){const v=suggest(ex,pid,s);
       if(v&&v!==wOf(pid,id)){(S.weights[pid]||(S.weights[pid]={}))[id]=v;changed=true}}}
     U.sel=null;save(changed?1:0);render()},
@@ -2130,36 +2522,62 @@ const A={
       motionPlayer.mount(button,d.key,true,true);
     }
   },
-  exSel(d){S.session.cur=d.id;U.sel=null;save();render()},
-  sel(d){U.sel=U.sel===d.pid?null:d.pid;render()},
-  set(d){const s=S.session,ex=E(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
+  exSel(d){
+    if(S.session.link)return S.session.link.host&&barRequest({op:'select',exercise:d.id});
+    S.session.cur=d.id;U.sel=null;save();render()},
+  sel(d){if(S.session.link)return;U.sel=U.sel===d.pid?null:d.pid;render()},
+  set(d){const s=S.session,ex=sessionEx(s.cur),st=s.sets[ex.id]||(s.sets[ex.id]={}),a=st[d.pid]||(st[d.pid]=[]),j=+d.j;
     if(j>a.length)return;
-    if(j===a.length){const w=rememberLoad(s,ex,d.pid,j);a.push(tapReps(ex));swOf(s,ex.id,d.pid)[j]=w;U.sel=null;
+    if(s.link)return linkedSet(s,ex,d.pid,j);
+    if(j===a.length){
+      if(s.hybrid&&ex.pl&&!ex.nw&&!activeWeight(d.pid,ex.id))return alert('Enter a working weight first.');
+      const w=rememberLoad(s,ex,d.pid,j);a.push(tapReps(ex));swOf(s,ex.id,d.pid)[j]=w;U.sel=null;
       note(s,ex.id,d.pid,learn(ex,d.pid,w,a[j],s,isOv(s,ex.id,d.pid)))}
     else U.reps={pid:d.pid,j,val:a[j]};
     save();render()},
   rAdj(d){U.reps.val=Math.max(0,(parseInt($('#rIn').value)||0)+ +d.d);render()},
   rClose(){U.reps=null;render()},
-  rDone(){const rp=U.reps,s=S.session,ex=E(s.cur),r=Math.max(0,parseInt($('#rIn').value)||0),sw=swOf(s,ex.id,rp.pid);
+  rDone(){const rp=U.reps,s=S.session,ex=sessionEx(s.cur),r=Math.max(0,parseInt($('#rIn').value)||0),sw=swOf(s,ex.id,rp.pid);
+    if(s.link)return sendReps(s,rp,r);
     s.sets[ex.id][rp.pid][rp.j]=r;if(sw[rp.j]==null)sw[rp.j]=actualW(ex,rp.pid);
     note(s,ex.id,rp.pid,learn(ex,rp.pid,sw[rp.j],r,s,isOv(s,ex.id,rp.pid)));U.reps=null;save();render()},
-  rClear(){const rp=U.reps,s=S.session;s.sets[s.cur][rp.pid].splice(rp.j,1);swOf(s,s.cur,rp.pid).splice(rp.j,1);s.loads?.[s.cur]?.[rp.pid]?.splice(rp.j,1);U.reps=null;save();render()},
-  wEdit(d){U.sheet={pid:d.pid,exId:S.session.cur,val:wOf(d.pid,S.session.cur)};render()},
+  rClear(){const rp=U.reps,s=S.session;
+    if(s.link){U.reps=null;return barRequest({op:'clear',exercise:s.cur,pid:rp.pid,index:rp.j})}
+    s.sets[s.cur][rp.pid].splice(rp.j,1);swOf(s,s.cur,rp.pid).splice(rp.j,1);s.loads?.[s.cur]?.[rp.pid]?.splice(rp.j,1);U.reps=null;save();render()},
+  wEdit(d){if(!barCan(d.pid))return;U.sheet={pid:d.pid,exId:S.session.cur,val:activeWeight(d.pid,S.session.cur)};render()},
   wAdj(d){const v=parseFloat($('#wIn').value)||0;U.sheet.val=Math.max(0,v+ +d.d);render()},
   wClose(){U.sheet=null;render()},
-  wDone(){const sh=U.sheet;hand(sh.exId,sh.pid,true);setW(sh.pid,sh.exId,parseFloat($('#wIn').value)||0);U.sheet=null;render()},
+  wDone(){
+    const sh=U.sheet;
+    if(S.session.link){
+      const weight=Number($('#wIn').value.trim().replace(',','.'));
+      if(!Number.isFinite(weight)||weight<0||weight>10000||(!weight&&E(sh.exId).pl))return alert('Check the working weight.');
+      const initial=activeWeight(sh.pid,sh.exId)===0;
+      U.sheet=null;return barRequest({op:'weight',exercise:sh.exId,pid:sh.pid,weight,initial});
+    }
+    hand(sh.exId,sh.pid,true);setW(sh.pid,sh.exId,Math.max(0,parseFloat($('#wIn').value)||0));U.sheet=null;render()},
   wSug(){const sh=U.sheet;hand(sh.exId,sh.pid,false);setW(sh.pid,sh.exId,suggest(E(sh.exId),sh.pid,S.session));U.sheet=null;render()},
   tip(d){hand(S.session.cur,d.pid,true);setW(d.pid,S.session.cur,+d.w);render()},
-  finish(){const s=S.session,rows=[];
-    for(const id of s.ex){const ex=E(id);if(!ex)continue;
+  async finish(){const s=S.session,rows=[],increases=[];
+    if(s.link&&!s.link.host){
+      if(confirm('Leave this phone? The host still has the shared workout.'))dropGuest();
+      return;
+    }
+    for(const id of s.ex){const ex=sessionEx(id);if(!ex)continue;
       for(const r of rowsFor(ex).rows){const st=(s.sets[id]||{})[r.pid]||[],sw=((s.sw||{})[id]||{})[r.pid]||[];let g=null,n=0;
+        if(earned(s,ex,r,st,sw))increases.push({pid:r.pid,id,next:Math.round((r.w+increment(ex))*100)/100});
         // One row per weight used, so a mid-exercise weight change is recorded as lifted.
         st.forEach((reps,j)=>{const w=sw[j]!=null?sw[j]:r.actual;
           if(!g||g.weight!==w){g={id:s.id+'-'+id+'-'+r.pid+(n?'-'+(n+1):''),date:s.date,workout:s.name,person:r.name,exercise:ex.name,weight:w,unit:unit(),sets:[]};n++;rows.push(g)}
           g.sets.push(reps)})}}
-    if(!confirm(rows.length?'Finish and save this workout?':'Nothing is logged. End this workout?'))return;
+    if(s.hybrid&&s.week&&s.day)for(const r of rows)r.hybrid={week:s.week,day:s.day,session:s.id};
+    const summary=increases.map(({pid,id,next})=>P(pid).name+' · '+E(id).name+' → '+fmt(next)+' '+unit());
+    if(!confirm(rows.length?'Finish and save this workout?'+(summary.length?'\n\nNext time\n'+summary.join('\n'):''):'Nothing is logged. End this workout?'))return;
+    if(s.link&&!s.link.closed&&!await barRequest({op:'close'}))return;
+    const manual=s.link&&releaseWeights(s);
+    for(const {pid,id,next} of increases)(S.weights[pid]??={})[id]=next;
     if(rows.length){S.history.unshift({id:s.id,date:s.date,name:s.name,rows});S.queue.push(...rows);S.tab='history'}
-    S.session=null;U.sel=null;save();render();sync()},
+    S.session=null;U.sel=null;save(manual||increases.length>0);render();return sync()},
   addP(){const n=$('#newP').value.trim();if(!n)return;const p={id:uid(),name:n};S.people.push(p);const g=grp();if(g)g.people.push(p.id);U.open=p.id;if(U.present)U.present.push(p.id);save(1);render()},
   delP(d){if(!confirm('Remove this person and their weights?'))return;S.people=S.people.filter(p=>p.id!==d.id);delete S.weights[d.id];delete S.orm[d.id];(S.groups||[]).forEach(g=>g.people=g.people.filter(x=>x!==d.id));save(1);render()},
   openP(d){U.open=U.open===d.id?null:d.id;render()},
@@ -2175,12 +2593,9 @@ const A={
     if(g&&g.start){U.week=w;render();return}
     if(g)g.week=w;else S.settings.week=w;save(1);render()},
   weekNow(){if(U.week){U.week=null;U.workout=null;render()}},
-  pickG(d){S.group=d.id;U.present=null;U.workout=null;U.week=null;save();render()},
+  pickG(d){S.group=d.id;U.present=null;U.workout=null;U.week=null;U.previewWeek=null;save();render()},
   openG(d){U.openG=U.openG===d.id?null:d.id;render()},
-  addG(){const G=S.groups||(S.groups=[]),first=!G.length;
-    const g={id:uid(),name:first?'Everyone':'New group',people:first?S.people.map(p=>p.id):[],workouts:first?S.workouts.map(w=>w.id):[],
-      program:first&&S.program?JSON.parse(JSON.stringify(S.program)):{name:'',weeks:[]},week:first?S.settings.week||1:1,start:'',presets:{},...(first&&S.schedule?{schedule:JSON.parse(JSON.stringify(S.schedule))}:{})};
-    G.push(g);U.openG=g.id;save(1);render()},
+  addG(){U.openG=addGroup().id;save(1);render()},
   delG(d){if(!confirm('Delete this group? People, workouts and logs are kept.'))return;S.groups=S.groups.filter(g=>g.id!==d.g);if(S.group===d.g)S.group=null;save(1);render()},
   togGP(d){const g=S.groups.find(x=>x.id===d.g),i=g.people.indexOf(d.id);i<0?g.people.push(d.id):g.people.splice(i,1);U.present=null;save(1);render()},
   togGW(d){const g=S.groups.find(x=>x.id===d.g),i=g.workouts.indexOf(d.id);i<0?g.workouts.push(d.id):g.workouts.splice(i,1);U.workout=null;save(1);render()},
@@ -2191,6 +2606,7 @@ const A={
   unit(d){if(d.u===unit())return;if(!confirm('Switch to '+d.u+'? The plate list and bar weights reset to standard '+d.u+' sizes. Saved lifting weights keep their numbers.'))return;
     S.settings.unit=d.u;S.settings.plates=PLATES[d.u].map(p=>p.slice());S.exercises.forEach(e=>{if(e.pl&&e.bar>0)e.bar=BAR[d.u]});save(1);render()},
   sync(){sync(true)},
+  dismissWeek(){delete S.weekNotice;save();render()},
   resolve(d){
     if(busy||S.session||U.conflict==null)return;
     const phone=d.source==='phone';
@@ -2210,12 +2626,24 @@ const A={
   delH(d){if(!confirm('Remove this workout from this device’s log? Shared and pending entries will be kept.'))return;S.history=S.history.filter(h=>h.id!==d.id);save();render()},
   reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();U.conflict=null;useDefaultSheet();save();render();sync()}
 };
-function setW(pid,exId,w){(S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1)}
+function setW(pid,exId,w){
+  if(S.session?.reduced){S.session.reduced[exId][pid]=w;save();return}
+  (S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1);
+}
 // remember that a weight was set by hand this workout, so suggestions leave it alone
 function hand(exId,pid,on){const s=S.session;if(!s)return;s.ov=s.ov||{};(s.ov[exId]||(s.ov[exId]={}))[pid]=on}
+// Avoid changing the shared setup under a linked workout. Anyone can edit it between sessions.
+const SETUP_ACTIONS=new Set(['hybrid','resetDate','dateExercise','addP','delP','addW','delW','togWE',
+  'addE','delE','togPl','togNw','addPlate','delPlate','unit','addG','delG','togGP','togGW','addWk','delWk']);
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t||!A[t.dataset.act])return;
+  if(U.barSending)return;
+  if(S.session?.link&&SETUP_ACTIONS.has(t.dataset.act))return alert('Finish the shared workout before changing the crew or plan.');
   A[t.dataset.act](t.dataset,t)});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
+  if(S.session?.link&&(t.dataset.plan||t.dataset.weeks||t.dataset.bind)){
+    alert('Finish the shared workout first. Change working weights on Today.');
+    return render();
+  }
   if(t.dataset.plan){
     const k=t.dataset.plan,v=t.value;
     if(k==='group')return A.pickG({id:v});
@@ -2231,7 +2659,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
       if(workout&&E(v)&&!ids.includes(v))saveDay({id:workout.id,ex:[...ids,v]});
       return;
     }
-    if(['forecast','maxMode','maxId'].includes(k)){
+    if(['forecast','maxMode','maxId','previewWeek'].includes(k)){
       if(k==='maxMode')U.maxId=null;
       U[k]=v;render();
     }
@@ -2247,10 +2675,16 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
   if(/^(workouts|groups)\./.test(t.dataset.bind))U.workout=null;
   let v=t.value.trim();
   if('num' in t.dataset){v=Math.max(0,parseFloat(v)||0);if('int' in t.dataset)v=Math.round(v)}
+  if(t.id==='hybridStart'){
+    if(v&&new Date(v).getUTCDay()!==1){t.value=grp().start||'';alert('Choose a Monday.');return}
+    U.week=null;U.previewWeek=null;
+  }
+  if(t.id==='deloadPct'){v=Math.min(100,v);t.value=v}
   const k=t.dataset.bind.split('.');let o=S;for(let i=0;i<k.length-1;i++)o=o[k[i]]||(o[k[i]]={});o[k[k.length-1]]=v;
   if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.conflict=null;U.sync='';save();sync(true)}else save(1);
-  if('redraw' in t.dataset)render()});
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')A.addP()});
+  if('redraw' in t.dataset)render();
+  else if(gProgram()?.hybrid&&$('#hybridPreview'))$('#hybridPreview').innerHTML=hybridPreview()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')$('[data-act="addP"]')?.click()});
 
 /* ---------- Google Sheet sync ---------- */
 const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights,orm:S.orm||{},...(S.groups&&S.groups.length?{groups:S.groups}:{}),...(S.schedule?{schedule:S.schedule}:{})});
@@ -2298,13 +2732,23 @@ async function sync(show,choice){
   const conflict=ts=>{U.conflict=ts;U.sync='Sync paused. Review the two versions above.'};
   if(show){U.sync='Syncing…';soft()}
   try{
+    if(S.retireBar?.url===url){
+      // Cleanup can retry independently of completed workouts.
+      const released=await call({action:'sharedBar',op:'retire',key:S.retireBar.key}).catch(()=>null);
+      if(!current())return;
+      if(released?.retired){delete S.retireBar;save()}
+    }
     let r=await call();
     if(!current())return;
     const legacy=r.version!==2;
     const batch=S.queue.filter(row=>!legacy||row.sets.length<=8);
     if(batch.length){
-      await call({action:legacy?'log':'logV2',rows:batch});
+      const receipt=await call({action:legacy?'log':'logV2',rows:batch});
       if(!current())return;
+      if(batch.some(row=>row.hybrid)){
+        if(receipt.weekNotice)S.weekNotice=receipt.weekNotice;
+        else if(!receipt.weeks)S.weekNotice='Saved to Log. Update the Apps Script deployment to fill the weekly tabs.';
+      }
       const sent=new Set(batch.map(row=>row.id));
       S.queue=S.queue.filter(row=>!sent.has(row.id));
       save();
@@ -2386,7 +2830,7 @@ async function sync(show,choice){
 function soft(){const a=document.activeElement;if(!a||a.tagName!=='INPUT')render()}
 window.addEventListener('online',()=>sync());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
-setInterval(()=>{if(S.queue.length||S.cfgDirty||S.needInit)sync()},60000);
+setInterval(()=>{if(S.queue.length||S.cfgDirty||S.needInit||S.retireBar)sync()},60000);
 
 render();sync();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});

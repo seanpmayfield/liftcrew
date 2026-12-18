@@ -33,10 +33,12 @@ function readConfig_() {
 function doPost(e) {
   return locked_(() => {
     const d = JSON.parse(e.postData.contents);
+    if (d.action === 'sharedBar') return sharedBar_(d);
     // Older phones can still send logs, but cannot safely replace setup.
     if (d.action === 'log' || d.action === 'logV2') {
-      saveLog_(d.rows || []);
-      return { ok: true };
+      const rows = d.rows || [], positions = saveLog_(rows);
+      if (!rows.some(r => r.hybrid)) return { ok: true };
+      return { ok: true, weeks: true, weekNotice: fillWeeks_(rows, positions) };
     }
     if (d.action !== 'configV2') throw new Error('Update LiftCrew before syncing setup');
     if (!Array.isArray(d.config?.people) || !d.config.people.length) {
@@ -87,18 +89,19 @@ function saveLog_(rows) {
   }
   // Skip rows already saved, so a retry on bad signal never duplicates.
   const last = sh.getLastRow();
-  const seen = {};
-  if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().forEach(r => { seen[r[0]] = true; });
+  const seen = new Map();
+  if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().forEach((r,i) => seen.set(r[0],i+2));
   const add = [];
   rows.forEach(r => {
-    if (seen[r.id]) return;
-    seen[r.id] = true;
+    if (seen.has(r.id)) return;
+    seen.set(r.id, last + add.length + 1);
     const sets = r.sets || [];
     const line = [r.id, r.date, r.workout, r.person, r.exercise, r.weight, r.unit, sets.reduce((a, b) => a + b, 0)];
     for (let i = 0; i < width; i++) line.push(i < sets.length ? sets[i] : '');
     add.push(line);
   });
   if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+  return seen;
 }
 
 function saveConfig_(ts, config) {
@@ -113,8 +116,10 @@ function saveConfig_(ts, config) {
 
   // A readable grid of everyone's working weights. The app overwrites this tab; edit weights in the app.
   const w = sheet_(WTS);
-  w.clear();
   const ex = config.exercises || [];
+  const columns = w.getMaxColumns();
+  if (ex.length + 1 > columns) w.insertColumnsAfter(columns, ex.length + 1 - columns);
+  w.clear();
   const grid = [['Name (' + config.settings.unit + ')'].concat(ex.map(x => x.name))];
   (config.people || []).forEach(p => {
     const mine = (config.weights || {})[p.id] || {};
@@ -122,4 +127,179 @@ function saveConfig_(ts, config) {
   });
   w.getRange(1, 1, grid.length, grid[0].length).setValues(grid);
   w.setFrozenRows(1);
+}
+
+// Only fill the four result cells for a unique lifter, day and exercise in the existing template.
+// Dates, formulas and manual results stay intact. Log is the full record, including extra sets.
+function fillWeeks_(rows, positions) {
+  const norm = x => String(x || '').trim().replace(/\s+/g,' ').toLowerCase();
+  const weeks = new Map(), groups = new Map(), warnings = new Set(), seen = new Set();
+  for (const r of rows) {
+    if (!r.hybrid || seen.has(r.id)) continue;
+    seen.add(r.id);
+    const {week,day,session} = r.hybrid;
+    if (!Number.isInteger(week) || week<1 || week>12 || !['monday','tuesday','wednesday','friday'].includes(norm(day)) ||
+        !session || !String(r.id).startsWith(session+'-') || !/^\d{4}-\d\d-\d\d$/.test(r.date) ||
+        !Number.isFinite(r.weight) || !r.sets?.length || !r.sets.every(Number.isInteger)) {
+      warnings.add('Check the week and training day');
+      continue;
+    }
+    const name = 'Week '+String(week).padStart(2,'0');
+    if (!weeks.has(name)) {
+      const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+      const area = sh && sh.getMaxColumns()>=14 && sh.getLastRow()>=32 && sh.getRange(1,1,32,14);
+      weeks.set(name, area && {sh, grid:area.getValues(), formulas:area.getFormulas(), notes:area.getNotes()});
+    }
+    const page = weeks.get(name);
+    if (!page) { warnings.add('Check the '+name+' template'); continue; }
+    const {grid} = page;
+    const people = [2,6,10].filter(i => norm(r.person) && norm(grid[2][i])===norm(r.person));
+    const blocks = [4,11,18,25].filter(i => norm(grid[i][0]).split(' ')[0]===norm(day));
+    const matches = [1,2,3,4,5,6].map(i=>i+blocks[0]).filter(i=>
+      norm(r.exercise) && norm(grid[i]?.[0])===norm(r.exercise));
+    const col = people[0], row = matches[0];
+    if (people.length!==1 || norm(grid[3][0])!=='exercise' ||
+        grid[3].slice(col,col+4).map(norm).join()!=='weight,s1,s2,s3' ||
+        blocks.length!==1 || matches.length!==1) {
+      warnings.add('Check names and exercise headings in '+name);
+      continue;
+    }
+    const key = [name,row,col].join('/');
+    const position = positions.get(r.id);
+    let entry = groups.get(key);
+    if (entry && entry.session!==session &&
+        (entry.date>r.date || entry.date===r.date && entry.position>position)) continue;
+    if (!entry || entry.session!==session) {
+      entry = {name,page,row,col,session,date:r.date,position,segments:[]};
+      groups.set(key,entry);
+    }
+    entry.position = Math.max(entry.position,position);
+    entry.segments.push({position,weight:r.weight,sets:r.sets});
+  }
+  for (const {name,page,row,col,date,position,segments} of groups.values()) {
+    const present = page.grid[row].slice(col,col+4);
+    const note = page.notes[row][col], tag = 'LiftCrew · ';
+    let last;
+    if (note.startsWith(tag)) {
+      try { last=JSON.parse(note.slice(tag.length)); } catch (_) { /* Edited notes are manual. */ }
+    }
+    if (page.formulas[row].slice(col,col+4).some(Boolean) ||
+        (last ? JSON.stringify(last.values)!==JSON.stringify(present) : note || present.some(x=>x!==''))) {
+      warnings.add('Kept existing entries in '+name);
+      continue;
+    }
+    if (last && (date<last.date || date===last.date && position<=last.position)) continue;
+    segments.sort((a,b)=>a.position-b.position);
+    const reps = segments.flatMap(x=>x.sets);
+    const values = [segments.length===1?segments[0].weight:segments.map(x=>x.weight).join(' / '),
+      reps[0],reps[1]??'',reps[2]??''];
+    if (reps.length>3) warnings.add('Only the first three sets fit in '+name);
+    page.sh.getRange(row+1,col+1,1,4).setValues([values]);
+    page.sh.getRange(row+1,col+1).setNote(tag+JSON.stringify({date,position,values}));
+  }
+  return warnings.size?'Saved to Log. '+[...warnings].join('. ')+'.':'';
+}
+
+// One opt-in rotation per deployment. Keep it outside the downloadable crew
+// config, under the same script lock. The host alone queues the final workout.
+function sharedBar_(d) {
+  const store=PropertiesService.getScriptProperties(), key='liftcrew.rotation.v1';
+  const saved=JSON.parse(store.getProperty(key)||'null');
+  const fail=message=>({ok:false,error:message});
+  if (!/^[0-9A-F]{12}$|^[0-9A-F]{32}$/.test(d.key||'') || typeof d.key!=='string')
+    return fail('Check the invitation code.');
+  const active=saved && Date.now()<saved.until;
+  const host=active && saved.host===d.key;
+  const seat=active?saved.codes.indexOf(d.key):-1;
+  if (d.op==='retire') {
+    // A host explicitly switched to one phone offline. Never retire a newer room.
+    if (host && !saved.board.closed) {
+      saved.board.closed=true;
+      saved.board.revision++;
+      store.setProperty(key,JSON.stringify(saved));
+    }
+    return {ok:true,retired:true};
+  }
+  const validWeight=w=>Number.isFinite(w) && w>=0 && w<=10000;
+  function persist(room) {
+    const data=JSON.stringify(room);
+    if (Utilities.newBlob(data).getBytes().length>8800)
+      return fail('The rotation is too large. Continue on the host phone.');
+    store.setProperty(key,data);
+    return view(room,true);
+  }
+  function view(room,updated) {
+    const owns=room.host===d.key;
+    return {ok:true,updated,board:room.board,seat:owns?-1:seat,...(owns?{codes:room.codes}:{})};
+  }
+  if (d.op==='start') {
+    if (host) return view(saved,true); // response lost on creation
+    if (active && !saved.board.closed) return fail('A shared workout is already open. Join it or finish on the host phone.');
+    const cfg=readConfig_(), c=cfg.config && JSON.parse(cfg.config);
+    const g=c && c.groups?.find(x=>x.id===d.group);
+    const w=c && c.workouts.find(x=>x.id===d.workout);
+    if (!g?.program?.hybrid || !w || !g.workouts.includes(w.id) || d.ts!==cfg.ts)
+      return fail('Sync this phone’s Hybrid PPL plan before sharing.');
+    const ids=d.present;
+    if (d.key.length!==32 || !Array.isArray(ids) || ids.length<2 || new Set(ids).size!==ids.length ||
+        !ids.every(pid=>g.people.includes(pid) && c.people.some(p=>p.id===pid)) ||
+        !Number.isInteger(d.week) || d.week<1 || d.week>12 || !/^\d{4}-\d\d-\d\d$/.test(d.date) ||
+        !Array.isArray(d.ex) || !d.ex.length || new Set(d.ex).size!==d.ex.length || !d.ex.includes(d.cur))
+      return fail('Check the group, week and lifters.');
+    const moves=[];
+    for (const id of d.ex) {
+      const ex=c.exercises.find(x=>x.id===id), target=g.program.hybrid[id];
+      const weights=d.weights?.[moves.length];
+      if (!ex || !target || !Number.isInteger(target.sets) || target.sets<1 ||
+          !Array.isArray(weights) || weights.length!==ids.length || !weights.every(validWeight))
+        return fail('Check the exercise targets and starting weights.');
+      moves.push({id,weights,sets:ids.map(()=>[]),limit:target.sets,bar:ex.pl&&!ex.nw?ex.bar:null});
+    }
+    const board={revision:1,ts:cfg.ts,group:g.id,workout:w.id,week:d.week,date:d.date,
+      present:ids,cur:d.cur,moves,closed:false};
+    const codes=ids.map(()=>Utilities.getUuid().replace(/-/g,'').slice(0,12).toUpperCase());
+    return persist({host:d.key,codes,board,until:Date.now()+12*3600000});
+  }
+  if (!host && seat<0) return fail('The code is invalid or the workout expired.');
+  const board=saved.board;
+  if (d.op==='read' || board.closed) return view(saved,false);
+  const move=board.moves.find(x=>x.id===board.cur);
+  // Day-one weights often arrive at the same time. An older screen may
+  // fill a still-blank weight before the first set, never replace another edit.
+  const initial=d.op==='weight' && d.initial===true && d.exercise===board.cur &&
+    Number.isInteger(d.revision) && d.revision>0 && d.revision<board.revision &&
+    move.weights[board.present.indexOf(d.pid)]===0 && !move.sets.some(a=>a.length);
+  if (d.revision!==board.revision && !initial) return view(saved,false);
+  if (d.op==='close' && host) {
+    board.closed=true;
+  } else if (d.op==='select' && host && board.moves.some(x=>x.id===d.exercise)) {
+    board.cur=d.exercise;
+  } else {
+    const i=board.present.indexOf(d.pid), j=d.index;
+    if (i<0 || !host && i!==seat || move.id!==d.exercise) return fail('Use your own lifter and the current exercise.');
+    const sets=move.sets[i];
+    if (d.op==='weight' && validWeight(d.weight) && (d.weight || move.bar===null)) {
+      move.weights[i]=d.weight;
+    } else if (!Number.isInteger(j) || j<0 || j>=move.limit || j>sets.length) {
+      return fail('Check the set number.');
+    } else if (d.op==='clear' && j<sets.length) {
+      sets.splice(j,1);
+    } else if (d.op==='reps' && Number.isInteger(d.reps) && d.reps>=0 && d.reps<=999) {
+      if (j<sets.length) sets[j][0]=d.reps;
+      else {
+        // Same order as plan(): heaviest first, reversing ties on plated exercises.
+        const order=board.present.map((_,k)=>k).sort((a,b)=>move.weights[b]-move.weights[a] ||
+          (move.bar===null?a-b:b-a));
+        const min=Math.min(...move.sets.map(s=>s.length));
+        if (order.find(k=>move.sets[k].length===min)!==i) return fail('Wait for your turn.');
+        if (move.bar!==null && move.weights.some(w=>!w)) return fail('Enter all working weights first.');
+        if (!Array.isArray(d.stack) || d.stack.length>100 || !d.stack.every(validWeight)) return fail('Check the plates.');
+        const actual=move.bar===null?move.weights[i]:move.bar+2*d.stack.reduce((a,b)=>a+b,0);
+        if (actual!==d.actual) return fail('Refresh and check the load.');
+        sets.push([d.reps,actual,move.weights[i],d.stack]);
+      }
+    } else return fail('Check the set or weight.');
+  }
+  board.revision++;
+  return persist(saved);
 }
