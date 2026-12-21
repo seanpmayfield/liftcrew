@@ -7,6 +7,8 @@ const app = fs.readFileSync('index.html','utf8').split('<script>')[1].split('</s
 
 // In-memory Apps Script services. No network or real spreadsheet.
 class Sheet {
+  constructor(name){this.name=name}
+  getName(){return this.name}
   rows = [];
   notes = {};
   formulas = {};
@@ -26,7 +28,15 @@ class Sheet {
     const cell=(i,j)=>this.rows[r-1+i]?.[c-1+j]??'';
     const matrix=map=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>map[[r+i,c+j]]??''));
     return {
+      getSheet:()=>this,
+      getA1Notation:()=>{
+        let col='';
+        for(let i=c;i>0;i=Math.floor((i-1)/26))col=String.fromCharCode(65+(i-1)%26)+col;
+        return col+r;
+      },
       getNotes:()=>matrix(this.notes),
+      isBlank:()=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>
+        cell(i,j)===''&&!this.formulas[[r+i,c+j]])).flat().every(Boolean),
       getFormulas:()=>matrix(this.formulas),
       setNote:value=>{this.notes[[r,c]]=value},
       getValue:()=>cell(0,0),
@@ -47,19 +57,23 @@ class Sheet {
 function backend(lock={waitLock(){},releaseLock(){}}){
   const tabs={};
   const properties=new Map();
-  const book={getSheetByName:n=>tabs[n],insertSheet:n=>tabs[n]=new Sheet()};
+  const notices=[];
+  const book={getSheetByName:n=>tabs[n],insertSheet:n=>tabs[n]=new Sheet(n),
+    getSpreadsheetTimeZone:()=>'UTC',toast:message=>notices.push(message)};
   const ctx=vm.createContext({
     SpreadsheetApp:{getActiveSpreadsheet:()=>book,flush(){}},
     LockService:{getScriptLock:()=>lock},
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>properties.get(k)||null,
       setProperty:(k,v)=>{assert.ok(Buffer.byteLength(v)<=9000);properties.set(k,v)}})},
-    Utilities:{getUuid:()=>require('node:crypto').randomUUID(),newBlob:s=>({getBytes:()=>Buffer.from(s)})},
+    Utilities:{getUuid:()=>require('node:crypto').randomUUID(),newBlob:s=>({getBytes:()=>Buffer.from(s)}),
+      formatDate:d=>d.toISOString().slice(0,19).replace('T',' ')},
     ContentService:{MimeType:{},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
-    Date:{now:()=>100}
+    Date:class extends Date {static now(){return 100}}
   });
   vm.runInContext(script,ctx);
   const send=data=>data?ctx.doPost({postData:{contents:JSON.stringify(data)}}):ctx.doGet();
-  return {tabs,send};
+  const edit=range=>ctx.onEdit({range,source:book});
+  return {tabs,send,edit,notices};
 }
 
 function phone(send,{confirm,alert,stored}={}){
@@ -68,7 +82,7 @@ function phone(send,{confirm,alert,stored}={}){
     document:{addEventListener(type,fn){if(type==='change')this.change=fn},querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
     window:{addEventListener:noop,scrollTo:noop,crypto:require('node:crypto').webcrypto},
     confirm,alert,location:{hostname:'localhost'},navigator:{},localStorage:{getItem:()=>stored?.value,setItem:(_,v)=>{if(stored)stored.value=v}},
-    requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
+    requestAnimationFrame:f=>ctx.frame=f,setInterval:(fn,ms)=>{if(ms===60000)ctx.minute=fn},setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
       assert.match(url,/^mock(?:\/[a-zA-Z0-9]{6}\/exec)?$/);
       const reply=await send(options.body&&JSON.parse(options.body));
@@ -76,8 +90,223 @@ function phone(send,{confirm,alert,stored}={}){
     }
   });
   vm.runInContext(app,ctx);
-  return {fields,modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,barRequest,reportURL,pollBar,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
+  return {fields,modelScript,minute:ctx.minute,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,barRequest,reportURL,pollBar,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
 }
+
+async function weightCrew(){
+  const book=backend(), host=phone(book.send,{confirm:()=>true});
+  host.S.people=['a','b','c'].map(id=>({id,name:'Example '+id.toUpperCase()}));
+  host.A.hybrid();
+  const [x,y]=host.gWorkouts()[0].ex;
+  host.S.weights={a:{[x]:100},b:{[x]:115}};
+  host.S.orm={a:{[x]:170}};
+  await host.sync();
+  const grid=book.tabs.Weights, col=host.S.exercises.findIndex(e=>e.id===x)+2;
+  return {...book,host,grid,col,x,y};
+}
+
+test('Weights bulk paste syncs three lifters and decimals, keeps blanks, records the source once and leaves other data alone',async()=>{
+  const {send,tabs,edit,host,grid,col,x,y}=await weightCrew();
+  const second=phone(send),third=phone(send);
+  await second.sync();await third.sync();third.S.phoneLifter='c';
+  const original=send(), before=JSON.parse(original.config);
+  assert.equal(original.sheetWeights,1);
+  const area=grid.getRange(2,col,3,2);
+  area.setValues([[125,52.5],['',60],[85,'72.5']]);
+  edit(area);edit(area);
+  const updated=send(), after=JSON.parse(updated.config);
+  assert.equal(updated.ts,original.ts+1);
+  assert.deepEqual(after.weights,{a:{[x]:125,[y]:52.5},b:{[x]:115,[y]:60},c:{[x]:85,[y]:72.5}});
+  assert.deepEqual({...after,weights:before.weights},before);
+  assert.deepEqual(area.getValues(),[[125,52.5],[115,60],[85,72.5]]);
+  assert.equal(tabs.Entries.rows.length,6);
+  for(const row of tabs.Entries.rows.slice(1)){
+    assert.equal(row[2],'Google Sheets');assert.equal(row[7],'working weight');
+    assert.match(row[1],/Z$/);assert.match(row[12],/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  }
+  for(const p of [host,second,third]){
+    await p.minute();
+    assert.deepEqual(JSON.parse(JSON.stringify(p.S.weights)),after.weights);
+    assert.equal(p.S.cfgTs,updated.ts);
+    assert.match(p.V.settings(),/Two-way Weights sync on/);
+  }
+  assert.equal(third.S.phoneLifter,'c');
+  assert.equal(tabs.Log,undefined);
+  assert.equal(send().ts,updated.ts);
+});
+
+test('Zero resets one working weight, leaving a preset and one-rep max intact',async()=>{
+  const {host,send,tabs,grid,col,x}=await weightCrew();
+  host.grp().presets[x]=75;host.save(1);await host.sync();
+  grid.getRange(2,col).setValues([[0]]);
+  await host.sync();
+  assert.equal(host.S.weights.a[x],0);
+  assert.equal(host.S.orm.a[x],170);
+  assert.equal(host.wOf('a',x),75);
+  assert.equal(grid.getRange(2,col).getValue(),'');
+  assert.equal(tabs.Entries.rows[1][9],0);
+  const ts=send().ts;
+  assert.equal(send().ts,ts);
+  assert.equal(tabs.Entries.rows.length,2);
+});
+
+test('A missed edit event is reconciled before an in-flight phone write, with the revision checked under lock',async()=>{
+  const {send,tabs,grid,col,x,y}=await weightCrew();
+  let race=true;
+  const p=phone(data=>{
+    if(race&&data?.action==='configV2'){
+      race=false;
+      grid.getRange(3,col).setValues([[145]]);
+    }
+    return send(data);
+  });
+  await p.sync();
+  p.S.weights.a[y]=65;p.save(1);
+  await p.sync();
+  assert.equal(p.U.conflict,null);
+  assert.equal(p.S.cfgDirty,false);
+  assert.equal(p.S.weights.b[x],145);
+  assert.equal(JSON.parse(send().config).weights.a[y],65);
+  assert.deepEqual(grid.getRange(2,col,2,2).getValues(),[[100,65],[145,'']]);
+  assert.equal(tabs.Entries.rows.length,2);
+});
+
+test('Overlapping phone and Sheets weights wait for a decision and retain unrelated edits',async()=>{
+  const {host,grid,col,x,y}=await weightCrew();
+  host.S.weights.a[x]=130;host.save(1);
+  grid.getRange(2,col,2,2).setValues([[150,42.5],[105,'']]);
+  await host.sync();
+  assert.match(host.conflictCard(),/Crew · 150/);
+  assert.match(host.conflictCard(),/This phone · 130/);
+  assert.equal(grid.getRange(2,col).getValue(),150);
+  assert.equal(host.S.weights.a[x],130);
+  host.fields['#resolve-0']={value:'phone'};
+  await host.A.resolveWeights();
+  assert.equal(host.S.weights.a[y],42.5);
+  assert.equal(host.S.weights.b[x],105);
+  assert.equal(grid.getRange(2,col).getValue(),130);
+});
+
+test('A bad paste blocks setup writes with a cell address, but finished Log rows still upload',async()=>{
+  const {host,grid,send,tabs,edit,notices,col,x,y}=await weightCrew();
+  const range=grid.getRange(2,col,1,2), address=grid.getRange(2,col+1).getA1Notation();
+  const original=send();
+  for(const bad of [-5,10001,true,'100 lb',new Date(),Infinity]){
+    range.setValues([[125,bad]]);edit(range);
+    assert.ok(notices.at(-1).includes(address));
+    assert.equal(send().ts,original.ts);
+    assert.equal(send().config,original.config);
+  }
+  assert.equal(tabs.Entries,undefined);
+  grid.formulas[[2,col+1]]='=100+5';
+  range.setValues([[125,105]]);
+  host.S.weights.b[y]=70;host.save(1);
+  host.S.queue.push({id:'completed',sets:[8]});
+  await host.sync();
+  assert.ok(host.U.sync.includes(address));assert.match(host.U.sync,/formula/);
+  assert.equal(host.S.queue.length,0);
+  assert.equal(tabs.Log.rows.length,2);
+  assert.equal(host.S.cfgDirty,true);
+  assert.equal(send({action:'configV2',config:host.cfg(),baseTs:original.ts}).ok,false);
+  assert.equal(send().config,original.config);
+  assert.equal(range.getValue(),125);
+  delete grid.formulas[[2,col+1]];
+  await host.sync();
+  assert.equal(host.S.weights.a[x],125);assert.equal(host.S.weights.b[y],70);
+  assert.equal(host.S.cfgDirty,false);
+});
+
+test('Weights edits wait during an active workout, reach the next session and never rewrite the logged load',async()=>{
+  const {host,grid,tabs,col,x}=await weightCrew();
+  beginHybrid(host);logReps(host,'a',[8]);
+  grid.getRange(2,col).setValues([[135]]);
+  await host.minute();
+  assert.equal(tabs.Entries,undefined);
+  await host.sync();
+  assert.match(host.U.sync,/until the workout ends/);
+  assert.equal(host.S.weights.a[x],100);
+  await host.A.finish();
+  assert.equal(tabs.Log.rows[1][5],100);
+  assert.equal(host.S.weights.a[x],135);
+  const s=beginHybrid(host);
+  assert.equal(host.rowsFor(host.S.exercises.find(e=>e.id===s.cur)).rows.find(r=>r.pid==='a').w,135);
+});
+
+test('Changed headings, moved names and duplicate exercises never send the weight to another lifter or lift',async()=>{
+  const {host,grid,send,col,x,y}=await weightCrew();
+  const before=send(), head=grid.getRange(1,col).getValue();
+  grid.getRange(2,col).setValues([[160]]);
+  grid.getRange(1,col).setValues([['Different']]);
+  assert.match(send().weightIssue,/heading/);
+  grid.getRange(1,col).setValues([[head]]);
+  grid.getRange(2,1).setValues([['Example B']]);
+  assert.match(send().weightIssue,/Weights!A2/);
+  assert.equal(send().config,before.config);
+  grid.getRange(2,1).setValues([['Example A']]);
+  await host.sync();
+  assert.equal(host.S.weights.a[x],160);
+  host.S.exercises.find(e=>e.id===y).name=head;host.save(1);await host.sync();
+  grid.getRange(2,col).setValues([[170]]);
+  assert.match(send().weightIssue,/unique names/);
+  assert.equal(JSON.parse(send().config).weights.a[x],160);
+});
+
+test('Only the managed Weights grid changes, and growth stops before overwriting other cells',async()=>{
+  const {host,grid,send,edit,tabs,col,x}=await weightCrew();
+  const before=send();
+  grid.getRange(2,col).setValues([[95]]);
+  edit(tabs.Config.getRange(1,1));
+  assert.equal(tabs.Entries,undefined);
+  grid.insertColumnsAfter(grid.getMaxColumns(),1);
+  const outside=grid.getRange(1,grid.getLastColumn()+1);
+  outside.setValues([['Notes']]);
+  grid.notes[[2,col]]='Personal note';
+  await host.sync();
+  assert.equal(host.S.weights.a[x],95);
+  assert.equal(send().ts,before.ts+1);
+  host.S.exercises.push({id:'extra',name:'Practice'});host.save(1);
+  await host.sync();
+  assert.match(host.U.sync,/extra cells/);
+  assert.equal(outside.getValue(),'Notes');assert.ok(host.S.cfgDirty);
+  outside.setValues([['']]);await host.sync();
+  assert.equal(outside.getValue(),'Practice');
+  host.S.weights.a[x]=120;host.save(1);await host.sync();
+  assert.equal(grid.getRange(2,col).getValue(),120);
+  assert.equal(grid.notes[[2,col]],'Personal note');
+  delete tabs.Weights;
+  assert.equal(send().weightIssue,undefined);
+  assert.equal(tabs.Weights.getRange(2,col).getValue(),120);
+});
+
+test('An idle refresh waits for a visible non-editing phone and skips older deployments',async()=>{
+  const {host,send,grid,col,x}=await weightCrew();
+  grid.getRange(2,col).setValues([[130]]);
+  host.document.hidden=true;await host.minute();assert.equal(host.S.weights.a[x],100);
+  host.document.hidden=false;host.document.activeElement={tagName:'INPUT'};
+  await host.minute();assert.equal(host.S.weights.a[x],100);
+  host.document.activeElement=null;await host.minute();assert.equal(host.S.weights.a[x],130);
+  let reads=0;
+  const old=phone(data=>{reads++;const reply=send(data);delete reply.sheetWeights;return reply});
+  await old.sync();
+  const count=reads;await old.minute();
+  assert.equal(reads,count);
+  old.S.tab='settings';assert.match(old.V.settings(),/before editing the Weights tab/);
+  assert.doesNotMatch(old.V.settings(),/Two-way Weights sync on/);
+});
+
+test('A sheet update during a linked session keeps the shared bar and actual log intact',async()=>{
+  const {a,b,id,tabs,page}=await linkedCrew(2,undefined,true);
+  const col=tabs.Weights.rows[0].indexOf('Barbell Bench Press')+1;
+  tabs.Weights.getRange(2,col).setValues([[155]]);
+  await a.sync();await b.sync();
+  assert.equal(a.S.weights.a[id],140);assert.equal(b.S.weights.a[id],140);
+  await linkedReps(a,'a',0,8);
+  await a.A.finish();
+  assert.equal(tabs.Log.rows[1][5],140);
+  assert.equal(page.rows[5][10],140);
+  assert.equal(a.S.weights.a[id],155);
+  assert.equal(tabs.Weights.getRange(2,col).getValue(),155);
+});
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
   const {send}=backend();

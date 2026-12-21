@@ -42,10 +42,11 @@ The crew's sheet link is now built into the app (`SHEET_URL` near the top of the
 
 The first phone to connect uploads its names, weights and workouts. Every phone that connects after that downloads them, so set up the crew on one phone first.
 
-The sheet gets three tabs:
+LiftCrew creates tabs as needed.
 
 - **Log**: one row per person per exercise, with weight and reps for each set.
-- **Weights**: a readable grid of everyone's working weights. The app rewrites this tab, so change weights in the app, not here.
+- **Weights** shows everyone's working weights. After you enable two-way sync, you can enter weights here or in Crew.
+- **Entries** records individual workout actions and working weight changes.
 - **Config**: the app's saved setup. Leave it alone.
 
 Anyone with the web app link can read or change the shared setup and add log rows. A link embedded in a public site is visible to visitors. Keep sensitive information out of that setup. Workout invitation codes only control access to an active rotation.
@@ -57,6 +58,15 @@ Update the script to enable all sync features. In **Extensions > Apps Script**, 
 Do this between workouts. Start a fresh linked workout to use skips and correct the weight of a saved set. With an older deployment you can still change working weights and reps. If a skipped set leaves a gap before another set, the phone holds those results until the updated script can put them in the right columns. Tap **Log → Sync now** after the update.
 
 With the original script, rows of up to eight sets still sync. Longer rows and setup changes stay on the phone until the script is updated. Older app versions can send logs but cannot replace shared setup after the script upgrade. The Log tab adds columns for workouts longer than eight sets. Previously omitted sets are not restored automatically.
+
+## Enter working weights in Google Sheets
+
+1. Update the **existing** Apps Script deployment first. On the phone, tap **Settings → Sync now** and look for **Two-way Weights sync on**. Older scripts can overwrite spreadsheet edits. Keep your current Config and sync address.
+2. Between workouts, open **Weights** in the connected workbook. Find the lifter in column A and the exercise in row 1. Type a number where they meet, or paste a block of numbers using **Paste special → Values only**. Use the units in A1 and include the bar for barbell lifts. Keep the names, exercise headings and order unchanged.
+3. Leave blanks in a paste to keep existing working weights. Type **0** to clear one person's working weight for an exercise. That cell goes blank and a group preset may apply. Leave reps-only exercises blank. Only the working weights in this tab feed the app.
+4. LiftCrew checks on opening, when you return to it, and about once a minute while it is visible and idle. To check immediately, tap **Settings → Sync now**. Verify **Crew → lifter → Working** before starting. Active workouts keep their current loads. Weights you change or earn in the app sync back to this same grid.
+
+If a paste includes a formula, a value outside 0–10000 or an invalid heading, weight sync pauses for the grid. Correct the indicated cell and sync again. Unrelated setup edits wait on the phone and finished workout logs can still upload. A conflicting weight prompts a choice between **Crew** (the spreadsheet) and **This phone**. Check **Entries** for changes marked **Google Sheets** and their processing times in UTC and the spreadsheet's time zone.
 
 ## When setups differ
 
