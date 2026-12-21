@@ -70,7 +70,7 @@ function phone(send,{confirm,alert,stored}={}){
     confirm,alert,location:{hostname:'localhost'},navigator:{},localStorage:{getItem:()=>stored?.value,setItem:(_,v)=>{if(stored)stored.value=v}},
     requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
-      assert.equal(url,'mock');
+      assert.match(url,/^mock(?:\/[a-zA-Z0-9]{6}\/exec)?$/);
       const reply=await send(options.body&&JSON.parse(options.body));
       return {json:async()=>reply};
     }
@@ -1797,6 +1797,116 @@ test('A weekly retry repairs a prior Log-only deployment without appending or ov
   const bad=p.S.history[0].rows.map(r=>({...r,sets:[999]}));
   assert.equal(send({action:'repairWeeks',rows:bad}).ok,false);
   assert.equal(JSON.stringify(tabs.Log.rows),oldLog);
+});
+
+// One phone finished on a different spreadsheet before the crew switched.
+async function movedWorkout(){
+  const source=backend(),dest=backend(),page=addWeek(dest.tabs,2),requests=[];
+  const controls={accept:true,route:data=>dest.send(data)};
+  let moved=false;
+  const p=phone(data=>{
+    if(!moved)return source.send(data);
+    requests.push(data);
+    return controls.route(data);
+  },{confirm:()=>controls.accept,alert:msg=>controls.alert=msg});
+  const {S,U,A}=p;
+  S.people=['a','b','c'].map(id=>({id,name:'Example '+id.toUpperCase()}));
+  A.hybrid();
+  U.present=S.people.map(x=>x.id);U.week=2;U.workout=p.gWorkouts()[0].id;
+  A.start();
+  const id=S.session.cur;
+  S.weights={a:{[id]:135},b:{[id]:105},c:{[id]:115}};
+  logReps(p,'a',[10,10,10]);logReps(p,'b',[8]);skip(p,'b');logReps(p,'b',[7]);
+  logReps(p,'c',[9,8]);
+  await A.finish();
+  const h=S.history[0];
+  assert.equal(S.queue.length,0);
+  assert.equal(source.tabs.Log.rows.length,4);
+  S.history.push({id:'other',date:h.date,rows:[{id:'other-a',exercise:'Other',person:'Example A',sets:[1]}]});
+  moved=true;
+  p.document.change({target:{dataset:{bind:'settings.syncUrl',url:''},value:'mock/ABC123/exec'}});
+  await p.sync();
+  assert.ok(dest.tabs.Weights);
+  assert.equal(dest.tabs.Log,undefined);
+  requests.length=0;
+  return {p,h,source,dest,controls,requests,page};
+}
+
+test('An empty destination needs separate confirmation to copy one workout with the same sets, IDs and weights',async()=>{
+  const {p,h,source,dest,controls,requests,page}=await movedWorkout();
+  const {A,U,S}=p,before=JSON.stringify([source.tabs,S.history,S.weights,dest.tabs.Weights,dest.tabs.Config]);
+  await A.retryWeek(h);
+  assert.equal(dest.tabs.Log,undefined);
+  assert.match(p.V.history(),/Copy workout to Log/);
+  assert.match(p.V.history(),/ABC123/);
+  controls.accept=false;await A.restoreLog();
+  assert.equal(dest.tabs.Log,undefined);
+  A.cancelRestore();assert.ok(!U.missingLog);
+  controls.accept=true;await A.retryWeek(h);
+  await Promise.all([A.restoreLog(),A.restoreLog()]);
+  const posts=requests.filter(x=>x?.action==='logV2');
+  assert.equal(posts.length,1);
+  assert.deepEqual(posts[0],JSON.parse(JSON.stringify({action:'logV2',rows:h.rows})));
+  assert.deepEqual(dest.tabs.Log.rows,source.tabs.Log.rows);
+  assert.deepEqual(page.rows[5].slice(2),[105,8,'',7,115,9,8,'',135,10,10,10]);
+  assert.match(U.repairMessage,/Saved to Log.*Week 02/);
+  assert.equal(S.weights.a[h.rows.find(r=>r.pid==='a').exerciseId],140);
+  assert.equal(JSON.stringify([source.tabs,S.history,S.weights,dest.tabs.Weights,dest.tabs.Config]),before);
+  assert.equal(S.queue.length+S.entryQueue.length,0);
+  assert.equal(dest.tabs.Entries,undefined);
+  assert.doesNotMatch(p.V.history(),/Copy workout to Log/);
+});
+
+test('Losing the copy receipt leaves no queued replay and a new weekly check finds the original rows',async()=>{
+  const {p,h,dest,controls,requests,page}=await movedWorkout();
+  page.rows[5][2]=100;
+  controls.route=data=>{
+    const reply=dest.send(data);
+    if(data?.action==='logV2')throw Error('signal lost');
+    return reply;
+  };
+  await p.A.retryWeek(h);await p.A.restoreLog();
+  assert.match(p.U.repairMessage,/unconfirmed/);
+  assert.equal(p.S.queue.length,0);
+  await p.A.retryWeek(h);
+  assert.ok(!p.U.missingLog);
+  assert.match(p.U.repairMessage,/Kept existing/);
+  assert.equal(page.rows[5][2],100);
+  assert.equal(dest.tabs.Log.rows.length,4);
+  assert.equal(requests.filter(x=>x?.action==='logV2').length,1);
+});
+
+test('Refuse to copy if the Log, address, setup, session, roster or queued rows change',async()=>{
+  for(const kind of ['existing','address','setup','session','roster','queue','conflict','deleted']){
+    const {p,h,dest,requests}=await movedWorkout();
+    await p.A.retryWeek(h);assert.ok(p.U.missingLog);
+    if(kind==='existing')dest.send({action:'logV2',rows:[{...h.rows[0],weight:555,hybrid:null}]});
+    if(kind==='address')p.S.settings.syncUrl='mock/DEF456/exec';
+    if(kind==='setup')dest.send({action:'configV2',baseTs:dest.send().ts,config:p.cfg()});
+    if(kind==='session')beginHybrid(p);
+    if(kind==='roster')p.S.people[1].name='Different';
+    if(kind==='queue')p.S.queue.push(h.rows[1]);
+    if(kind==='conflict')p.U.conflict=1;
+    if(kind==='deleted')p.S.history=[];
+    await p.A.restoreLog();
+    assert.ok(!requests.some(x=>x?.action==='logV2'),kind);
+    if(kind==='existing')assert.equal(dest.tabs.Log.rows[1][5],555);
+    else assert.equal(dest.tabs.Log,undefined,kind);
+  }
+});
+
+test('Neither a generic error nor a connection switch mid-check can trigger a copy',async()=>{
+  const {p,h,dest,controls,requests}=await movedWorkout();
+  controls.route=()=>{throw Error('offline')};
+  await p.A.retryWeek(h);assert.ok(!p.U.missingLog);
+  controls.route=dest.send;await p.A.retryWeek(h);assert.ok(p.U.missingLog);
+  controls.route=data=>{
+    if(data?.action==='repairWeeks')p.S.settings.syncUrl='mock/DEF456/exec';
+    return dest.send(data);
+  };
+  await p.A.restoreLog();
+  assert.equal(dest.tabs.Log,undefined);
+  assert.ok(!requests.some(x=>x?.action==='logV2'));
 });
 
 test('Girls starts empty, syncs once and keeps its own workout and roster',async()=>{

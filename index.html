@@ -187,7 +187,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>String(+(+n||0).toFixed(2));
 const uid=()=>Math.random().toString(36).slice(2,9);
-const APP_VERSION='8';
+const APP_VERSION='8.1';
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const PLATES={lb:[[45,8],[35,2],[25,4],[10,4],[5,4],[2.5,2]],kg:[[25,2],[20,6],[15,2],[10,4],[5,4],[2.5,2],[1.25,2]]};
 const BAR={lb:45,kg:20};
@@ -2752,15 +2752,30 @@ function conflictCard(){
   </div>`;
 }
 const oldWeekNotice='Saved to Log. Update the Apps Script deployment to fill the weekly tabs.';
+const webAppEnding=()=>S.settings.syncUrl.match(/([a-zA-Z0-9_-]{6})\/exec(?:[?#]|$)/)?.[1];
 function connectionNote(){
   if(!S.settings.syncUrl||!U.service)return '';
-  const ending=S.settings.syncUrl.match(/([a-zA-Z0-9_-]{6})\/exec(?:[?#]|$)/)?.[1];
+  const ending=webAppEnding();
   const name=ending?'Web app ending '+ending+' · ':'';
   if(!U.service.tools)return `<p class="sm notice">${name}Check that all phones use the same web app. Update its existing Apps Script deployment for the latest linking, weekly retry and entry tracking features.</p>`;
   return `<p class="sm mut">${name}Linking, weekly retry and entry tracking available.</p>`;
 }
+function restoreCard(){
+  const offer=U.missingLog;
+  if(!offer||!canRestore(offer))return '';
+  const {h}=offer;
+  return `<div class="notice sm" role="status">
+    <b>The connected spreadsheet has no Log entries.</b>
+    <p>Copy this workout from your phone to the Log and fill the weekly tab? Your working weights stay the same.</p>
+    <b>${esc(h.name)} · ${esc(h.date)}</b><br>${esc([...new Set(h.rows.map(r=>r.person))].join(', '))}<br>
+    Web app ending ${webAppEnding()}
+    <button class="btn" data-act="restoreLog">Copy workout to Log</button>
+    <button class="btn ghost" data-act="cancelRestore">Cancel</button>
+  </div>`;
+}
 function syncCard(){
   const enabled=!!S.settings.syncUrl,n=S.queue.length;
+  const restore=restoreCard();
   const pending=[n?`${n} workout ${n===1?'entry':'entries'} waiting to sync`:'',S.cfgDirty?'Crew changes pending':''].filter(Boolean);
   const status=!enabled?'Saved on this device only':pending.join(' · ') || (S.needInit?'Waiting for first sync':'Automatic sync on');
   return `<div class="card"><div class="row"><div class="grow sm" role="status"><b>${status}</b>
@@ -2768,25 +2783,63 @@ function syncCard(){
     ${enabled?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div>
     ${connectionNote()}
     ${S.entryQueue?.length?`<p class="sm">${S.entryQueue.length} entry details saved here, waiting to sync.</p>`:''}
-    ${S.weekNotice?`<div class="sm notice" role="status">${S.weekNotice===oldWeekNotice&&U.service?.tools?'An earlier upload reached Log without confirming the weekly tab. In Log, choose the workout and tap Retry weekly tab.':esc(S.weekNotice)} <button class="btn sm ghost" data-act="dismissWeek">Dismiss</button></div>`:''}
+    ${restore}
+    ${!restore&&!U.repairing&&S.weekNotice&&S.weekNotice!==U.repairMessage?`<div class="sm notice" role="status">${S.weekNotice===oldWeekNotice&&U.service?.tools?'An earlier upload reached Log without confirming the weekly tab. In Log, choose the workout and tap Retry weekly tab.':esc(S.weekNotice)} <button class="btn sm ghost" data-act="dismissWeek">Dismiss</button></div>`:''}
     ${U.repairMessage?`<p role="status" class="sm">${esc(U.repairMessage)}</p>`:''}</div>`;
 }
-async function retryWeek({id}){
-  const h=S.history.find(h=>h.id===id),url=S.settings.syncUrl;
+// The deployed v8 script gives this exact response only for a missing/empty
+// Log when sent a nonempty array. A mismatch, timeout or other error must
+// never trigger an append. Keep the offer local to one workout and address.
+const emptyLogError=e=>e.message.replace(/^Error: /,'')==='Check the connected spreadsheet and the saved Log first.';
+function canRestore({h,url,ts}){
+  return S.tab==='history'&&!S.session&&S.history.includes(h)&&url===S.settings.syncUrl&&webAppEnding()&&U.service?.tools&&
+    ts&&ts===S.cfgTs&&S.cfgBase&&!S.needInit&&!S.cfgDirty&&U.conflict==null&&!S.queue.length&&
+    h.rows.length&&h.rows.every(r=>r.hybrid?.session===h.id&&r.id?.startsWith(h.id+'-')&&
+      r.date===h.date&&r.workout===h.name&&r.pid&&P(r.pid)?.name===r.person&&r.sets?.length);
+}
+async function retryWeek({id},offer){
+  const h=S.history.find(h=>h.id===id),url=S.settings.syncUrl,ts=S.cfgTs;
   if(busy)await syncing;
-  if(url!==S.settings.syncUrl||!url||S.session||U.repairing||!U.service?.tools||!h?.rows?.length||!h.rows.every(r=>r.hybrid))return;
+  if(url!==S.settings.syncUrl||!url||S.session||U.repairing||!U.service?.tools||!h?.rows?.length||!S.history.includes(h)||!h.rows.every(r=>r.hybrid))return;
   if(S.queue.some(r=>r.hybrid?.session===id))return alert('Sync the pending Log entries first.');
-  if(!confirm('Retry the weekly cells for '+h.name+' on '+h.date+'? Existing manual results and the Log will stay intact.'))return;
-  U.repairing=true;U.repairMessage='Checking the saved Log…';render();
+  if(offer){
+    if(offer!==U.missingLog||offer.h!==h||!canRestore(offer))return;
+    if(!confirm('Copy '+h.name+' on '+h.date+' using the web app ending '+webAppEnding()+'? Only this workout will be sent.'))return;
+  }else if(!confirm('Retry the weekly cells for '+h.name+' on '+h.date+'? Existing manual results and the Log will stay intact.'))return;
+  U.missingLog=null;U.repairing=true;U.repairMessage='Checking the saved Log…';render();
+  const current=()=>url===S.settings.syncUrl&&S.history.includes(h);
+  let copying=false;
   try{
-    const reply=await call({action:'repairWeeks',rows:h.rows});
-    if(url!==S.settings.syncUrl||!S.history.includes(h))return;
+    if(offer){
+      const remote=await call();
+      if(!current())return;
+      if(!canRestore(offer)||remote.workoutTools!==1||remote.ts!==ts||remote.config!==S.cfgBase)
+        throw Error('The crew setup changed. Sync and check the workout again.');
+    }
+    let reply;
+    try{
+      reply=await call({action:'repairWeeks',rows:h.rows});
+    }catch(e){
+      if(!current())return;
+      if(!emptyLogError(e))throw e;
+      const target={h,url,ts};
+      if(!canRestore(target))throw Error('Log is empty. Sync now and check the lifter names and connection before trying again.');
+      if(!offer){U.missingLog=target;U.repairMessage='';return}
+      // Reuse the original row IDs and skipped-set slots. Never rerun Finish,
+      // advance weights or put history into the background upload queue.
+      copying=true;U.repairMessage='Copying the workout to Log…';render();
+      reply=await call({action:'logV2',rows:h.rows});
+    }
+    if(!current())return;
     if(!reply.weeks)throw Error('Update the existing Apps Script deployment first.');
-    U.repairMessage=reply.weekNotice||'Weekly tab checked for '+h.date+'. Matching results are up to date.';
-    if(!reply.weekNotice&&S.weekNotice===oldWeekNotice&&(!S.missedWeek||S.missedWeek===h.id)){delete S.weekNotice;delete S.missedWeek}
+    const week=String(h.rows[0].hybrid.week).padStart(2,'0');
+    U.repairMessage=reply.weekNotice||(copying?'Saved to Log. Check Week '+week+' for '+h.date+'.':
+      'Weekly tab checked for '+h.date+'. Matching results are up to date.');
+    if(S.weekNotice===oldWeekNotice&&(!S.missedWeek||S.missedWeek===h.id)){delete S.weekNotice;delete S.missedWeek}
+    if(copying&&reply.weekNotice)S.weekNotice=reply.weekNotice;
     save();
-  }catch(e){U.repairMessage='Could not retry. '+e.message}
-  finally{U.repairing=false;render();window.scrollTo(0,0)}
+  }catch(e){if(current())U.repairMessage=copying?'Copy unconfirmed. Tap Retry weekly tab to check Log again.':'Could not retry. '+e.message}
+  finally{if(!current())U.repairMessage='';U.repairing=false;render();window.scrollTo(0,0)}
 }
 V.history=()=>`<h1>Log</h1>
   ${syncCard()}
@@ -3046,7 +3099,7 @@ const A={
     }
     saveDay({id:workout.id,ex:ids});
   },
-  tab(d){S.tab=d.t;U.choosePhone=!!d.choosePhone;U.startMonth=null;U.sel=null;save();render();window.scrollTo(0,0)},
+  tab(d){S.tab=d.t;U.missingLog=null;U.repairMessage='';U.choosePhone=!!d.choosePhone;U.startMonth=null;U.sel=null;save();render();window.scrollTo(0,0)},
   pickW(d){U.workout=d.id;render()},
   togP(d){if(S.phoneLifter&&(myEntry(d.id)||!canLinkHere()))return;
     const i=U.present.indexOf(d.id);i<0?U.present.push(d.id):U.present.splice(i,1);render()},
@@ -3220,7 +3273,9 @@ const A={
     S.settings.unit=d.u;S.settings.plates=PLATES[d.u].map(p=>p.slice());S.exercises.forEach(e=>{if(e.pl&&e.bar>0)e.bar=BAR[d.u]});save(1);render()},
   sync(){sync(true)},
   dismissWeek(){delete S.weekNotice;delete S.missedWeek;save();render()},
-  retryWeek,
+  retryWeek(d){return retryWeek(d)},
+  restoreLog(){const offer=U.missingLog;if(offer)return retryWeek(offer.h,offer)},
+  cancelRestore(){U.missingLog=null;render()},
   backToSetup(){
     if(!untouched(S.session)||!confirm('Return to Today and sync before linking? No sets have been entered.'))return;
     retirePending(S.session);
@@ -3319,7 +3374,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
     const op=k[0]==='weights'?'working weight':k[0]==='orm'?'one-rep max':'preset';
     (S.entryQueue??=[]).push(workoutEntry(setup,{op,pid:k[0]==='groups'?null:k[1],exercise:k[k.length-1],weight:v===''?'':+v}));
   }
-  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.service=null;U.conflict=null;U.sync='';save();sync(true)}else save(1);
+  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.missingLog=null;U.repairMessage='';U.service=null;U.conflict=null;U.sync='';save();sync(true)}else save(1);
   if('redraw' in t.dataset)render();
   else if(gProgram()?.hybrid&&$('#hybridPreview'))$('#hybridPreview').innerHTML=hybridPreview()});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')$('[data-act="addP"]')?.click()});
