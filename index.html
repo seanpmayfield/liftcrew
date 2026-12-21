@@ -187,7 +187,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>String(+(+n||0).toFixed(2));
 const uid=()=>Math.random().toString(36).slice(2,9);
-const APP_VERSION='8.2';
+const APP_VERSION='8.3';
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const PLATES={lb:[[45,8],[35,2],[25,4],[10,4],[5,4],[2.5,2]],kg:[[25,2],[20,6],[15,2],[10,4],[5,4],[2.5,2],[1.25,2]]};
 const BAR={lb:45,kg:20};
@@ -2157,7 +2157,7 @@ async function openBar(join){
         week:s.week,date:s.date,present:s.present,ex:s.ex,cur:s.cur,
         weights:s.ex.map(id=>s.present.map(pid=>E(id).nw?0:activeWeight(pid,id)))};
     }
-    const result=await call({action:'sharedBar',tools:1,...body});
+    const result=await call({action:'sharedBar',tools:1,weekPlan:1,...body});
     if(S.session!==s||S.settings.syncUrl!==url)return;
     const b=result.board;
     if(!b)throw Error('Check the connected web app and update its existing Apps Script deployment.');
@@ -2476,6 +2476,12 @@ const isoDay=date=>date.toISOString().slice(0,10);
 const dayName=(date,options)=>new Date(date).toLocaleDateString('en-US',{...options,timeZone:'UTC'});
 const dayOf=w=>w.weekday??weekdays.findIndex(day=>new RegExp('^'+day+'\\b','i').test(w.name));
 const schedule=()=>(grp()||S).schedule||{};
+// Sheet edits belong to a single week, workout and original lift. Resolve
+// them before a dated override, without changing the recurring template.
+function weeklyIds(phase,w){
+  const moves=phase?.moves?.[w?.id];
+  return (w?.ex||[]).map(id=>moves?.[id]?.id||id).filter(E);
+}
 function datedPlan(date){
   const start=grp()?.start,weeks=gProgram()?.weeks||[],day=new Date(date).getUTCDay();
   const week=start?Math.floor((Date.parse(date)-Date.parse(start))/6048e5)+1:Math.max(1,Math.min(weeks.length||1,(grp()?grp().week:S.settings.week)||1));
@@ -2486,7 +2492,7 @@ function datedPlan(date){
   const workout=entry?.rest?null:assigned||choices.find(w=>dayOf(w)===day);
   const rest=entry?.rest||!!(phase&&gProgram().hybrid&&!workout);
   const custom=assigned&&entry.ex?.filter(E);
-  const ids=custom?.length?custom:(workout?.ex||[]).filter(E);
+  const ids=custom?.length?custom:weeklyIds(phase,workout);
   return {week,phase,outside,choices,entry,rest,workout,ids};
 }
 function saveDay(entry){
@@ -2504,7 +2510,15 @@ function planOptions(rows,id){
 }
 function loadPlan(phase,w){
   const pr=gProgram(),deload=/deload/i.test(phase?.phase);
-  if(pr?.hybrid)return {hybrid:pr.hybrid,deload,k:deload?1-(pr.deloadPct??10)/100:1};
+  if(pr?.hybrid){
+    const hybrid={...pr.hybrid},moves=phase?.moves?.[w?.id];
+    if(moves)for(const base of w.ex){
+      const edit=moves[base];if(!edit)continue;
+      const {id,sets,reps,top}=edit;
+      hybrid[id]={...hybrid[id],sets,reps,top};
+    }
+    return {hybrid,deload,k:deload?1-(pr.deloadPct??10)/100:1};
+  }
   return {pct:+phase?.pct||0,k:deload ? .9 : 1,rir:effort(phase?.note,w?.name)};
 }
 function calendarView(){
@@ -2594,13 +2608,15 @@ function hybridPreview(){
     ${days.map(w=>{
       const params=loadPlan(phase,w),day=dayOf(w),when=day<0?'':date(day);
       return `<details><summary>${esc(w.name)}${when?`<span class="sm mut"> · ${dayName(when,{month:'short',day:'numeric'})}</span>`:''}</summary>
-        ${w.ex.map(E).filter(Boolean).map(ex=>{
+        ${weeklyIds(phase,w).map(E).map(ex=>{
           const e=prescribed(ex,params),loads=!e.nw&&previewLoads(e,people,params);
+          const fromSheet=w.ex.some(id=>phase?.moves?.[w.id]?.[id]?.id===e.id);
           return `<div class="exerciseLine"><div class="grow"><b>${esc(e.name)}</b> · <span style="white-space:nowrap">${e.sets} × ${rng(e)}</span>
             <div class="sm mut">${e.nw?'Bodyweight':people.map(p=>esc(p.name)+' '+(loads[p.id]||'—')).join(' · ')}</div></div>
-            <button data-act="editTarget" data-id="${esc(e.id)}" aria-label="Edit ${esc(e.name)}" class="jump">Edit</button></div>`;
+            ${fromSheet?'<span class="sm mut">Sheets</span>':`<button data-act="editTarget" data-id="${esc(e.id)}" aria-label="Edit ${esc(e.name)}" class="jump">Edit</button>`}</div>`;
         }).join('')}</details>`;
     }).join('')}
+    ${phase?.moves?'<p class="sm">For lifts marked Sheets, select the workout in Google Sheets and choose LiftCrew → Apply to future weeks. Setup shows the original template below.</p>':''}
     <p class="sm mut">Loads reflect current weights and presets. See Calendar for changes to specific dates.</p>`;
 }
 // A phone's date picker can fire change with an intermediate day. Only
@@ -2760,7 +2776,8 @@ function connectionNote(){
   if(!U.service.tools)return `<p class="sm notice">${name}Check that all phones use the same web app. Update its existing Apps Script deployment for the latest linking, weekly retry and entry tracking features.</p>`;
   const weights=U.service.issue?'':U.service.sheetWeights?'Two-way Weights sync on.':
     S.tab==='settings'?'Update the existing Apps Script deployment before editing the Weights tab.':'';
-  return `<p class="sm mut">${name}Linking, weekly retry and entry tracking available. ${weights}</p>`;
+  const plan=S.tab==='settings'&&U.service.weekPlan?' Weekly plan editing on.':'';
+  return `<p class="sm mut">${name}Linking, weekly retry and entry tracking available. ${weights}${plan}</p>`;
 }
 function restoreCard(){
   const offer=U.missingLog;
@@ -3110,8 +3127,9 @@ const A={
     if(S.phoneLifter&&(!gPeople().some(p=>p.id===S.phoneLifter)||!U.present.includes(S.phoneLifter)||(U.present.length>1&&!canLinkHere())))
       return alert('Check your name and group before starting.');
     const pw=pweek(),plan=U.week?null:datedPlan(today());
-    const ids=plan?.workout?.id===w.id?plan.ids:w.ex.filter(E);
+    const ids=plan?.workout?.id===w.id?plan.ids:weeklyIds(pw,w);
     if(!ids.length)return alert('Add exercises to this workout in Plan first.');
+    if(new Set(ids).size!==ids.length)return alert('Check the weekly plan for duplicate exercises before starting.');
     S.session={id:uid(),date:today(),name:(pw?'Wk '+wk()+' · ':'')+w.name,note:pw?pw.phase+' · '+pw.note:'',present:U.present.slice(),ex:ids,cur:ids[0],sets:{},sw:{},ov:{},msg:{},
       ...loadPlan(pw,w)};
     const s=S.session;
@@ -3449,9 +3467,9 @@ async function syncNow(show,choice,idle){
     let r=await call();
     if(!current())return;
     const legacy=r.version!==2;
-    const service={tools:!legacy&&r.workoutTools===1,controls:!!r.setControls,sheetWeights:!legacy&&r.sheetWeights===1};
+    const service={tools:!legacy&&r.workoutTools===1,controls:!!r.setControls,sheetWeights:!legacy&&r.sheetWeights===1,weekPlan:r.weekPlan===1};
     // An unchanged idle check should not rebuild the page or close a panel.
-    if(idle&&U.service?.sheetWeights&&service.sheetWeights&&r.ts===S.cfgTs&&!r.weightIssue&&
+    if(idle&&U.service?.sheetWeights&&service.sheetWeights&&U.service.weekPlan===service.weekPlan&&r.ts===S.cfgTs&&!r.weightIssue&&
         !U.service.issue&&!S.cfgDirty&&!S.needInit&&!S.queue.length&&!S.entryQueue?.length){
       unchanged=true;
       return true;
@@ -3494,7 +3512,7 @@ async function syncNow(show,choice,idle){
       // revision wins if another phone saves while this cleanup is in flight.
       if(populated&&'pin' in remote&&!choice&&!attempt&&!S.cfgDirty){
         delete remote.pin;
-        const result=await call({action:'configV2',baseTs:r.ts,config:remote});
+        const result=await call({action:'configV2',baseTs:r.ts,config:remote,weekPlan:1});
         if(!current())return;
         if(result.conflict){r=result;continue}
         r.ts=result.ts;
@@ -3542,7 +3560,7 @@ async function syncNow(show,choice,idle){
       }
       if(S.needInit){S.cfgTs=r.ts;S.needInit=false;S.cfgDirty=true;save()}
       const sentSetup=JSON.stringify(cfg());
-      const result=await call({action:'configV2',baseTs:r.ts,config:cfg()});
+      const result=await call({action:'configV2',baseTs:r.ts,config:cfg(),weekPlan:1});
       if(!current())return;
       if(result.conflict){
         if(choice||attempt||!result.config){remoteCopy=result.config?JSON.parse(result.config):null;return conflict(result.ts)}

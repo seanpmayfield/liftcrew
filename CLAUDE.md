@@ -141,6 +141,12 @@ Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()`
 
 `addGirls()` creates a single empty group on explicit setup. Preserve the original group when the user previously had no groups. The `girls` flag scopes the roster and workout editors. Keep the global exercise catalog and the standard group membership controls.
 
+### Weekly plan changes from Sheets
+
+The container-bound `onOpen` menu launches `editFutureWeeks` for the selected Hybrid day. Keep the dialog in the same script file. The menu submits a six-row draft to `previewWeekEdits`. On confirmation, `applyWeekEdits` runs `stageWeekEdits_` again under the script lock. Check the revision, source cells, shared bar and completed workouts before changing anything. Keep these actions out of `doPost`. Log entries, lifter cells with values or notes, and formulas protect a training day. Each changed slot stops at its own scheduled boundary.
+
+Store changes in `group.program.weeks[n-1].moves[workoutId][baseExerciseId]` as `{id,sets,reps,top}`. Preserve IDs and targets for other weeks and groups. Add new lifts to the catalog with blank weights. `weeklyIds` resolves the lineup and `loadPlan` overlays targets while preserving increments and deload settings. Use them in Today, Calendar, weekly previews, session snapshots and guests. Keep `sharedBar_` set limits in sync. The `weekPlan: 1` flag identifies compatible deployments and app writes. An older client must update before saving a setup with weekly edits or joining an edited rotation.
+
 ### Hybrid start date
 
 Use the Monday buttons in `hybridCard()` so mobile date pickers cannot submit a partial date. Browsing months uses only `U.startMonth`. A selected Monday or an empty string for manual weeks is stored in the group's existing `start` field. Use date-only UTC arithmetic when listing Mondays and previewing Week 2.

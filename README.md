@@ -160,9 +160,20 @@ If reception drops, pause until the phones reconnect or have everyone stop enter
 
 While the linked workout is visible, phones check for changes about every two seconds. The status shows the last successful check. Tap **Refresh** for an immediate check. Updates pause while typing or reviewing a dialog and slow down on a weak connection.
 
+### Apply a change to future weeks
+
+1. Finish and sync workouts on all phones first. Update the existing Apps Script deployment and reload the workbook on a computer. On each phone, reopen LiftCrew online and check **Settings → Sync now** for v8.3 or later and **Weekly plan editing on**. Keep using the same web app address.
+2. Select an exercise on the starting tab, such as **Week 02**. Choose **LiftCrew → Apply to future weeks…** in the Google Sheets menu. The editor shows all six exercises for that training day. Edit one or more names or targets. Use a range like `3 x 8-12` or a fixed target like `2 x 10`. A new exercise needs an equipment choice. Existing exercises keep their own weights.
+3. Choose **Preview weeks** and review the changes for the whole group. Choose **Back** to make corrections or **Apply to future weeks** to save. Typing directly in columns A or B of an unused workout only changes that sheet until you review and apply the draft. Cancel leaves any direct edits in place.
+4. Enter working weights for new lifts in **Weights**, then sync the phones. In **Plan → Setup → Weekly template**, select a week and expand the day. A **Sheets** label identifies targets set in the spreadsheet. Use the same menu to revise them. A specific exercise list on Calendar still takes precedence for that date.
+
+Each change starts with the selected week and stops before a different scheduled exercise or target in that row. For example, changing Hack Squat in Week 02 leaves the Week 07 Leg Press switch in place. Other rows can continue through Week 12. Weeks 6 and 12 keep their deloads. Workouts with results in Log or results, formulas or notes under a lifter are skipped. A linked workout must close first. An offline workout is invisible to Sheets until it syncs.
+
+The menu updates the exercise and target columns, the shared plan and any new Weights headings. It records the changes in **Entries**. The weekly layout shows three sets, and Log keeps every set.
+
 ### See results in the workbook
 
-Use the Hybrid PPL Google Sheets template with the existing **Week 01** through **Week 12** tabs. Match each unique name in **Crew** to the headings in C3, G3 and K3. Keep the day headings, exercise names and Weight/S1/S2/S3 columns in place. Tab order does not matter.
+Use the Hybrid PPL Google Sheets template with the existing **Week 01** through **Week 12** tabs. Match each unique name in **Crew** to the headings in C3, G3 and K3. Keep the day headings, six exercise rows per day and Weight/S1/S2/S3 columns in place. Use the LiftCrew menu for exercise changes. Tab order does not matter.
 
 After **Finish**, the weekly page shows the actual load and first three sets under each name. Multiple loads are separated by a slash. The **Log** tab keeps every set, with a separate row for each change of weight. **Weights** shows the next working weights. A later workout for the same week and exercise can refresh cells previously filled by the app. The app leaves formulas and manual changes in place. If the weekly layout or names do not match, check the notice on the host phone’s **Log** screen. Missing weekly tabs are never created automatically.
 
