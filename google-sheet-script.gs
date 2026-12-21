@@ -20,6 +20,19 @@ function doGet() {
   return locked_(readConfig_);
 }
 
+// Simple bound trigger. Paste and fill events may cover many cells and have
+// no e.value. Read the grid under the same lock as a phone's config update.
+function onEdit(e) {
+  if (!e?.range || e.range.getSheet().getName() !== WTS) return;
+  locked_(() => {
+    const result = readConfig_();
+    if (result.weightIssue) e.source.toast(result.weightIssue, 'LiftCrew', 10);
+    else if (result.weightEdits) e.source.toast(
+      result.weightEdits===1?'Updated one working weight.':'Updated '+result.weightEdits+' working weights.', 'LiftCrew', 4);
+    return {ok:true};
+  });
+}
+
 function readConfig_() {
   const sh = sheet_(CFG);
   const last = sh.getLastRow();
@@ -28,7 +41,17 @@ function readConfig_() {
   if (last > 1) {
     config = sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]).slice(1)).join('');
   }
-  return { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, ts, config };
+  const result = { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, sheetWeights: 1, ts, config };
+  // A trigger can be delayed or missed. Reconcile again before any read or
+  // revision check so a stale phone cannot write over a spreadsheet edit.
+  if (config) {
+    try { importWeights_(result); }
+    catch (err) {
+      // A problem in Weights must not prevent a finished workout reaching Log.
+      result.weightIssue = 'Check Weights and Entries in the spreadsheet, then sync again.';
+    }
+  }
+  return result;
 }
 
 function doPost(e) {
@@ -57,8 +80,16 @@ function doPost(e) {
       throw new Error('Cannot save an empty crew');
     }
     const current = readConfig_();
+    const blocked=message=>({ok:false,error:message,weightIssue:message});
+    if (current.weightIssue) return blocked(current.weightIssue);
     if (d.baseTs !== current.ts) return { ...current, conflict: true };
     const ts = Math.max(Date.now(), current.ts + 1);
+    const previous = current.config ? weightGrid_(JSON.parse(current.config)) : [];
+    const sheet = sheet_(WTS);
+    if (!previous.length && sheet.getLastRow())
+      return blocked('Back up and rename the existing Weights tab before creating a new crew.');
+    const issue=writeWeightGrid_(sheet, previous, weightGrid_(d.config));
+    if (issue) return blocked(issue);
     saveConfig_(ts, d.config);
     return { ok: true, ts };
   });
@@ -184,21 +215,101 @@ function saveConfig_(ts, config) {
   const cells = [[ts]];
   for (let i = 0; i < json.length; i += 40000) cells.push(['#' + json.substr(i, 40000)]);
   while (cells.length < previous) cells.push(['']);
+  ensureRows_(sh,cells.length);
   sh.getRange(1, 1, cells.length, 1).setValues(cells);
+  return json;
+}
 
-  // A readable grid of everyone's working weights. The app overwrites this tab; edit weights in the app.
-  const w = sheet_(WTS);
-  const ex = config.exercises || [];
-  const columns = w.getMaxColumns();
-  if (ex.length + 1 > columns) w.insertColumnsAfter(columns, ex.length + 1 - columns);
-  w.clear();
-  const grid = [['Name (' + config.settings.unit + ')'].concat(ex.map(x => x.name))];
-  (config.people || []).forEach(p => {
-    const mine = (config.weights || {})[p.id] || {};
-    grid.push([p.name].concat(ex.map(x => mine[x.id] || '')));
-  });
-  w.getRange(1, 1, grid.length, grid[0].length).setValues(grid);
-  w.setFrozenRows(1);
+function weightGrid_(config) {
+  const exercises=config.exercises||[];
+  return [
+    ['Name ('+config.settings.unit+')',...exercises.map(x=>x.name||'')],
+    ...config.people.map(p=>[p.name||'',...exercises.map(x=>config.weights?.[p.id]?.[x.id]||'')])
+  ];
+}
+
+// Keep formatting, notes and unrelated cells. Only write contiguous runs
+// that changed, including any old cells vacated by removed members or lifts.
+function writeWeightGrid_(sheet,before,after) {
+  const rows=Math.max(before.length,after.length), cols=Math.max(before[0]?.length||0,after[0].length);
+  ensureRows_(sheet,rows);
+  const capacity=sheet.getMaxColumns();
+  if (cols>capacity) sheet.insertColumnsAfter(capacity,cols-capacity);
+  const literal=v=>typeof v==='string' && v.startsWith('=') ? "'"+v : v;
+  if (!before.length) {
+    sheet.getRange(1,1,rows,cols).setValues(after.map(row=>row.map(literal)));
+    sheet.setFrozenRows(1);
+    return;
+  }
+  const oldRows=before.length, oldCols=before[0].length;
+  if ((rows>oldRows && !sheet.getRange(oldRows+1,1,rows-oldRows,after[0].length).isBlank()) ||
+      (cols>oldCols && !sheet.getRange(1,oldCols+1,Math.min(oldRows,after.length),cols-oldCols).isBlank()))
+    return 'Move the extra cells next to the Weights grid so it can expand, then sync again.';
+  for (let r=0;r<rows;r++) {
+    const changes=[];
+    for (let c=0;c<=cols;c++) {
+      const next=after[r]?.[c]??'';
+      if (c<cols && (before[r]?.[c]??'')!==next) changes.push(literal(next));
+      else if (changes.length) {
+        sheet.getRange(r+1,c+1-changes.length,1,changes.length).setValues([changes.slice()]);
+        changes.length=0;
+      }
+    }
+  }
+}
+
+function importWeights_(result) {
+  const config=JSON.parse(result.config), expected=weightGrid_(config);
+  const sheet=sheet_(WTS);
+  if (!sheet.getLastRow()) return writeWeightGrid_(sheet,[],expected);
+  if (sheet.getMaxRows()<expected.length || sheet.getMaxColumns()<expected[0].length) {
+    result.weightIssue='Restore the missing rows or columns on Weights, then sync again.';
+    return;
+  }
+  const area=sheet.getRange(1,1,expected.length,expected[0].length);
+  const values=area.getValues(), formulas=area.getFormulas(), changes=[];
+  const issue=(r,c,message)=>{
+    result.weightIssue='Weights!'+sheet.getRange(r+1,c+1).getA1Notation()+' '+message;
+  };
+  // Validate the whole paste before accepting any part of it. The app owns
+  // both axes. Never infer a person's identity from a moved or renamed row.
+  let normalize=false;
+  for (let r=0;r<expected.length;r++) {
+    for (let c=0;c<expected[0].length;c++) {
+      const raw=values[r][c], prior=expected[r][c];
+      if (formulas[r][c]) return issue(r,c,'contains a formula. Paste values only.');
+      if (raw===prior) continue;
+      if (!r || !c) return issue(r,c,'has a different heading. Restore the original names and order.');
+      if (raw==='') { normalize=true; continue; } // Sparse paste keeps existing weights.
+      const p=config.people[r-1], ex=config.exercises[c-1];
+      if (!p.name || !ex.name || config.people.some(x=>x!==p&&x.name===p.name) ||
+          config.exercises.some(x=>x!==ex&&x.name===ex.name))
+        return issue(r,c,'needs unique names. Undo the edit and rename duplicates in LiftCrew.');
+      if (ex.nw) return issue(r,c,'is a reps-only exercise. Leave it blank.');
+      const weight=typeof raw==='string' && /^(?:\d+\.?\d*|\.\d+)$/.test(raw.trim()) ? Number(raw) : raw;
+      if (!Number.isFinite(weight) || weight<0 || weight>10000)
+        return issue(r,c,'needs a number from 0 to 10000. Enter 0 to clear a weight.');
+      if (raw!==weight || !weight) normalize=true;
+      if ((prior||0)!==weight) changes.push({p,ex,r,c,weight});
+    }
+  }
+  if (changes.length) {
+    const now=new Date(), at=now.toISOString();
+    const local=Utilities.formatDate(now,SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(),'yyyy-MM-dd HH:mm:ss');
+    config.weights=config.weights||{};
+    const entries=changes.map(({p,ex,r,c,weight})=>{
+      config.weights[p.id]={...config.weights[p.id],[ex.id]:weight};
+      return {id:['sheet',result.ts,r,c,weight].join('-'),at,local,date:local.slice(0,10),
+        phone:'Google Sheets',workout:'Crew',action:'working weight',person:p.name,exercise:ex.name,
+        weight,unit:config.settings.unit};
+    });
+    saveEntries_(entries);
+    const ts=Math.max(Date.now(),result.ts+1);
+    result.config=saveConfig_(ts,config);
+    result.ts=ts;
+    result.weightEdits=changes.length;
+  }
+  if (normalize) writeWeightGrid_(sheet,values,weightGrid_(config));
 }
 
 // Only fill the four result cells for a unique lifter, day and exercise in the existing template.
@@ -320,6 +431,7 @@ function sharedBar_(d) {
     if (host) return view(saved,true); // response lost on creation
     if (active && !saved.board.closed) return fail('A shared workout is already open. Join it or finish on the host phone.');
     const cfg=readConfig_(), c=cfg.config && JSON.parse(cfg.config);
+    if (cfg.weightIssue) return fail(cfg.weightIssue);
     const g=c && c.groups?.find(x=>x.id===d.group);
     const w=c && c.workouts.find(x=>x.id===d.workout);
     if (!g?.program?.hybrid || !w || !g.workouts.includes(w.id) || d.ts!==cfg.ts)

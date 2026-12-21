@@ -177,6 +177,10 @@ The app talks to an Apps Script web app whose URL the user pastes into Settings.
 - `POST {action:'configV2', baseTs, config}`: stores the shared setup in the `Config` tab and rewrites the readable `Weights` tab.
 - `GET`: returns `{ok, version: 2, ts, config}`.
 
+`sheetWeights: 1` enables two-way edits in the existing Weights matrix. The bound `onEdit` simple trigger and `readConfig_` use the same script lock. A read reconciles missed paste events before every config revision check. Validate the header, lifter names, numeric values and formulas together against the existing config before accepting a change. Blank means keep, 0 clears the personal weight. Only update the matching ID pairs. One batch advances the setup revision once. Record each changed cell in Entries with source Google Sheets and spreadsheet-local processing time. Preserve the app's existing merge and conflict behavior.
+
+Use `writeWeightGrid_` to update changed cells while keeping formatting and unrelated cells. Leave invalid edits for the user to correct and return `weightIssue` with a cell reference where possible. Continue accepting independent workout rows. The phone's `syncTick` checks a visible idle page every minute, skips active edits, conflicts and sessions, and avoids re-rendering unchanged setup. Opening, foregrounding and manual sync still work with earlier deployments.
+
 `readConfig_()` also advertises `workoutTools: 1`. Use that signal to enable entry uploads and `repairWeeks`. The latter verifies the workout against existing Log rows before reusing `fillWeeks_()`. A sticky notice from a past upload and the currently connected script version are independent.
 
 For an empty destination, `retryWeek` recognizes the deployed v8 script’s specific empty-Log error for a nonempty request. A missing or different row in a populated Log must never offer a copy. Bind the temporary offer to the original history item, URL and setup revision. After separate confirmation, recheck the crew and Log before sending just that workout via `logV2`. Preserve original IDs and slots. Do not queue a replay, run Finish, regenerate entries or advance weights.

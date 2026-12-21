@@ -187,7 +187,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>String(+(+n||0).toFixed(2));
 const uid=()=>Math.random().toString(36).slice(2,9);
-const APP_VERSION='8.1';
+const APP_VERSION='8.2';
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const PLATES={lb:[[45,8],[35,2],[25,4],[10,4],[5,4],[2.5,2]],kg:[[25,2],[20,6],[15,2],[10,4],[5,4],[2.5,2],[1.25,2]]};
 const BAR={lb:45,kg:20};
@@ -2732,7 +2732,7 @@ function weightReview(remote){
 }
 function reviewCard(review){
   return `<div class="card"><b>Two versions of your crew data</b>
-    <p class="sm">Choose each disputed weight. Changes made on just one phone will be kept automatically.</p>
+    <p class="sm">Choose each disputed weight. Crew shows the value in the spreadsheet. Other changes will be kept automatically.</p>
     ${review.overlaps.map(({pid,id,key,left,right},i)=>`<label class="f" for="resolve-${i}">${esc(P(pid)?.name)} · ${esc(E(id)?.name)}${key==='orm'?' · max':''} (${unit()})</label>
       <select id="resolve-${i}" style="margin-bottom:10px">
         <option value="">Choose a value</option>
@@ -2758,7 +2758,9 @@ function connectionNote(){
   const ending=webAppEnding();
   const name=ending?'Web app ending '+ending+' · ':'';
   if(!U.service.tools)return `<p class="sm notice">${name}Check that all phones use the same web app. Update its existing Apps Script deployment for the latest linking, weekly retry and entry tracking features.</p>`;
-  return `<p class="sm mut">${name}Linking, weekly retry and entry tracking available.</p>`;
+  const weights=U.service.issue?'':U.service.sheetWeights?'Two-way Weights sync on.':
+    S.tab==='settings'?'Update the existing Apps Script deployment before editing the Weights tab.':'';
+  return `<p class="sm mut">${name}Linking, weekly retry and entry tracking available. ${weights}</p>`;
 }
 function restoreCard(){
   const offer=U.missingLog;
@@ -2792,7 +2794,7 @@ function syncCard(){
 // never trigger an append. Keep the offer local to one workout and address.
 const emptyLogError=e=>e.message.replace(/^Error: /,'')==='Check the connected spreadsheet and the saved Log first.';
 function canRestore({h,url,ts}){
-  return S.tab==='history'&&!S.session&&S.history.includes(h)&&url===S.settings.syncUrl&&webAppEnding()&&U.service?.tools&&
+  return S.tab==='history'&&!S.session&&S.history.includes(h)&&url===S.settings.syncUrl&&webAppEnding()&&U.service?.tools&&!U.service.issue&&
     ts&&ts===S.cfgTs&&S.cfgBase&&!S.needInit&&!S.cfgDirty&&U.conflict==null&&!S.queue.length&&
     h.rows.length&&h.rows.every(r=>r.hybrid?.session===h.id&&r.id?.startsWith(h.id+'-')&&
       r.date===h.date&&r.workout===h.name&&r.pid&&P(r.pid)?.name===r.person&&r.sets?.length);
@@ -3293,7 +3295,7 @@ const A={
       if(value===undefined)delete merged[key][pid]?.[id];
       else (merged[key][pid]??={})[id]=value;
     }
-    if(confirm('Save these choices and keep the other weight edits from both phones?'))
+    if(confirm('Save these choices and keep the other weight edits from the phone and spreadsheet?'))
       return sync(true,{phone:true,ts:U.conflict,merged});
   },
   resolve(d){
@@ -3414,22 +3416,24 @@ function rememberSetup(ts,snapshot){
 async function call(body){
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),25000);
   try{const r=await fetch(S.settings.syncUrl,body?{method:'POST',body:JSON.stringify(body),signal:ac.signal}:{signal:ac.signal});
-    const j=await r.json();if(!j.ok)throw new Error(j.error||'Sheet refused the request');return j}
+    const j=await r.json();
+    if(!j.ok)throw Object.assign(new Error(j.error||'Sheet refused the request'),{weightIssue:j.weightIssue});
+    return j}
   finally{clearTimeout(tm)}
 }
 let busy=false,timer=null,syncing;
 function later(){clearTimeout(timer);timer=setTimeout(sync,4000)}
-function sync(show,choice){
+function sync(show,choice,idle=false){
   if(busy)return syncing;
-  return syncing=syncNow(show,choice);
+  return syncing=syncNow(show,choice,idle);
 }
-async function syncNow(show,choice){
+async function syncNow(show,choice,idle){
   const state=S,url=S.settings.syncUrl;
   if(!url||busy)return;
   busy=true;
   const current=()=>state===S&&url===S.settings.syncUrl;
   const before=JSON.stringify(cfg());
-  let remoteCopy;
+  let remoteCopy,unchanged=false;
   const conflict=ts=>{
     U.conflict=ts;U.diffs=compareCrew(remoteCopy);U.review=weightReview(remoteCopy);
     U.sync='Sync paused. Review the two versions above.';
@@ -3445,7 +3449,14 @@ async function syncNow(show,choice){
     let r=await call();
     if(!current())return;
     const legacy=r.version!==2;
-    U.service={tools:!legacy&&r.workoutTools===1,controls:!!r.setControls};
+    const service={tools:!legacy&&r.workoutTools===1,controls:!!r.setControls,sheetWeights:!legacy&&r.sheetWeights===1};
+    // An unchanged idle check should not rebuild the page or close a panel.
+    if(idle&&U.service?.sheetWeights&&service.sheetWeights&&r.ts===S.cfgTs&&!r.weightIssue&&
+        !U.service.issue&&!S.cfgDirty&&!S.needInit&&!S.queue.length&&!S.entryQueue?.length){
+      unchanged=true;
+      return true;
+    }
+    U.service=service;
     // Older scripts pack reps together, which would shift a set into a skipped column.
     const batch=S.queue.filter(row=>(!legacy||row.sets.length<=8)&&(!row.slots||r.setControls)&&(!row.plannedExercise||U.service.tools));
     const waiting=batch.length<S.queue.length;
@@ -3467,6 +3478,11 @@ async function syncNow(show,choice){
     }
     if(legacy){
       U.sync='Update needed. Ask the trainer to check crew sync. Plan changes and entries with more than eight sets are waiting.';
+      return;
+    }
+    if(r.weightIssue){
+      U.service.issue=true;
+      U.sync='Weight sync paused. '+r.weightIssue;
       return;
     }
     // Retry one concurrent write using the newer copy returned under the lock.
@@ -3542,17 +3558,27 @@ async function syncNow(show,choice){
     U.sync=waiting?'Update the Apps Script deployment to sync skipped sets and replacements. They are saved on this phone.':
       'Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     return true;
-  }catch(e){if(current()){U.service=null;U.sync='Could not sync. Changes are saved here. Try again when connected.'}}
+  }catch(e){if(current()){
+    if(e.weightIssue&&U.service){U.service.issue=true;U.sync='Weight sync paused. '+e.weightIssue}
+    else{U.service=null;U.sync='Could not sync. Changes are saved here. Try again when connected.'}
+  }}
   finally{
     busy=false;
-    if(current()){save();soft()}else later();
+    if(!current())later();
+    else if(!unchanged){save();soft()}
   }
 }
 // re-render only when it won't interrupt typing
 function soft(){if(!editing())render()}
 window.addEventListener('online',()=>sync());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
-setInterval(()=>{if(S.queue.length||S.entryQueue?.length||S.cfgDirty||S.needInit||S.retireBar)sync()},60000);
+function syncTick(){
+  if(S.queue.length||S.entryQueue?.length||S.cfgDirty||S.needInit||S.retireBar)return sync();
+  if(S.settings.syncUrl&&U.service?.sheetWeights!==false&&!document.hidden&&navigator.onLine!==false&&
+      !S.session&&!editing()&&!U.repairing&&!U.missingLog&&U.conflict==null)
+    return sync(false,undefined,true);
+}
+setInterval(syncTick,60000);
 
 render();sync();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
