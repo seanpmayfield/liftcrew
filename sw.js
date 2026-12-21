@@ -1,5 +1,5 @@
 // Offline support: serve the saved copy straight away, refresh it in the background when there is signal.
-const CACHE = 'barbell-math-v8.2';
+const CACHE = 'barbell-math-v8.3';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 // The 3D model is large. Cache it too, but never let a failed download stop the app from working offline.
 const OPTIONAL = ['athlete-model.js'];

@@ -33,7 +33,7 @@ function onEdit(e) {
   });
 }
 
-function readConfig_() {
+function storedConfig_() {
   const sh = sheet_(CFG);
   const last = sh.getLastRow();
   const ts = Number(sh.getRange(1, 1).getValue()) || 0;
@@ -41,10 +41,14 @@ function readConfig_() {
   if (last > 1) {
     config = sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]).slice(1)).join('');
   }
-  const result = { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, sheetWeights: 1, ts, config };
+  return { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, sheetWeights: 1, weekPlan: 1, ts, config };
+}
+
+function readConfig_() {
+  const result = storedConfig_();
   // A trigger can be delayed or missed. Reconcile again before any read or
   // revision check so a stale phone cannot write over a spreadsheet edit.
-  if (config) {
+  if (result.config) {
     try { importWeights_(result); }
     catch (err) {
       // A problem in Weights must not prevent a finished workout reaching Log.
@@ -84,7 +88,10 @@ function doPost(e) {
     if (current.weightIssue) return blocked(current.weightIssue);
     if (d.baseTs !== current.ts) return { ...current, conflict: true };
     const ts = Math.max(Date.now(), current.ts + 1);
-    const previous = current.config ? weightGrid_(JSON.parse(current.config)) : [];
+    const old = current.config && JSON.parse(current.config);
+    if (old && d.weekPlan!==1 && old.groups?.some(g=>g.program?.weeks?.some(w=>w.moves)))
+      throw Error('Reopen the updated app before saving this plan.');
+    const previous = old ? weightGrid_(old) : [];
     const sheet = sheet_(WTS);
     if (!previous.length && sheet.getLastRow())
       return blocked('Back up and rename the existing Weights tab before creating a new crew.');
@@ -96,20 +103,19 @@ function doPost(e) {
 }
 
 // Read the revision and setup together. Flush writes before releasing the lock.
-function locked_(run) {
+function withLock_(run) {
   const lock = LockService.getScriptLock();
-  let acquired = false;
+  lock.waitLock(20000);
   try {
-    lock.waitLock(20000);
-    acquired = true;
     const result = run();
     SpreadsheetApp.flush();
-    return out_(result);
-  } catch (err) {
-    return out_({ ok: false, error: String(err) });
-  } finally {
-    if (acquired) lock.releaseLock();
-  }
+    return result;
+  } finally { lock.releaseLock(); }
+}
+
+function locked_(run) {
+  try { return out_(withLock_(run)); }
+  catch (err) { return out_({ ok: false, error: String(err) }); }
 }
 
 function ensureRows_(sh,required) {
@@ -312,6 +318,326 @@ function importWeights_(result) {
   if (normalize) writeWeightGrid_(sheet,values,weightGrid_(config));
 }
 
+// The week editor is a bound Sheets menu. Only the editor can submit these
+// operations. No menu action is routed through the public web app.
+const PLAN_DAYS = ['Monday','Tuesday','Wednesday','Friday'];
+const planKey_ = value => String(value??'').trim().replace(/\s+/g,' ').toLowerCase();
+const weekName_ = week => 'Week '+String(week).padStart(2,'0');
+const targetLabel_ = t => t.sets+' x '+t.reps+(t.top>t.reps?'-'+t.top:'');
+
+function weekList_(weeks) {
+  const parts=[], label=n=>String(n).padStart(2,'0');
+  for (let i=0;i<weeks.length;i++) {
+    const start=weeks[i];
+    while (weeks[i+1]===weeks[i]+1) i++;
+    parts.push(start===weeks[i]?label(start):label(start)+'–'+label(weeks[i]));
+  }
+  return (weeks.length===1?'Week ':'Weeks ')+parts.join(', ');
+}
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('LiftCrew')
+    .addItem('Apply to future weeks…','editFutureWeeks').addToUi();
+}
+
+function editFutureWeeks() {
+  const ui=SpreadsheetApp.getUi();
+  try {
+    const selection=SpreadsheetApp.getActiveSpreadsheet().getActiveRange();
+    const tab=selection?.getSheet().getName(), row=selection?.getRow();
+    const week=Number(tab?.slice(-2)), day=Math.floor((row-5)/7);
+    if (tab!==weekName_(week) || !(week>=1 && week<=12 && PLAN_DAYS[day]))
+      throw Error('Select a workout or exercise in Week 01 through Week 12.');
+    const data=withLock_(()=>planEditorData_(week,day));
+    const html=HtmlService.createHtmlOutput(planDialog_(data)).setWidth(700).setHeight(585);
+    ui.showModalDialog(html,'Apply to future weeks');
+  } catch (err) { ui.alert(err.message); }
+}
+
+function planContext_(week,day) {
+  if (!Number.isInteger(week) || week<1 || week>12 || !Number.isInteger(day) || !PLAN_DAYS[day])
+    throw Error('Choose a Hybrid PPL week and training day.');
+  const live=JSON.parse(PropertiesService.getScriptProperties().getProperty('liftcrew.rotation.v1')||'null');
+  if (live && !live.board.closed && live.until>Date.now())
+    throw Error('Finish the linked workout before changing the plan.');
+  const saved=storedConfig_(), config=saved.config && JSON.parse(saved.config);
+  const groups=config?.groups?.filter(g=>g.program?.hybrid && g.program.weeks?.length===12);
+  if (groups?.length!==1) throw Error('Sync one 12-week Hybrid PPL group from LiftCrew first.');
+  const book=SpreadsheetApp.getActiveSpreadsheet(), log=book.getSheetByName(LOG);
+  const logged=new Set();
+  if (log && log.getLastRow()>1) {
+    for (const [name] of log.getRange(2,3,log.getLastRow()-1,1).getValues()) {
+      const match=planKey_(name).match(/^(?:wk|week)\s*(\d+)\s*[·:—–-]?\s*([a-z]+)/);
+      if (match && match[2]===PLAN_DAYS[day].toLowerCase()) logged.add(+match[1]);
+    }
+  }
+  return {ts:saved.ts,config,group:groups[0],book,logged,day};
+}
+
+// Resolve each slot by its original ID. A replacement keeps its own working
+// weights. Changing Tuesday cannot change the same movement on another day.
+function planBlock_(ctx,week) {
+  const {config,group,book,day,logged}=ctx, name=weekName_(week), label=PLAN_DAYS[day];
+  const workouts=config.workouts.filter(w=>group.workouts.includes(w.id) &&
+    (w.hybridDay||w.name.split(' ')[0])===label && (!w.weeks?.length||w.weeks.includes(week)));
+  const workout=workouts[0], phase=group.program.weeks[week-1];
+  if (workouts.length!==1 || workout.ex.length!==6 || new Set(workout.ex).size!==6)
+    throw Error('Check the six exercises for '+label+' in '+name+' in LiftCrew.');
+  const sheet=book.getSheetByName(name), start=6+day*7;
+  if (!sheet || sheet.getMaxRows()<32 || sheet.getMaxColumns()<14)
+    throw Error('Check the layout of '+name+'. No plan changes were made.');
+  const area=sheet.getRange(start-1,1,7,14);
+  const [header,...cells]=area.getValues(), formulas=area.getFormulas().slice(1), notes=area.getNotes().slice(1);
+  if (planKey_(header[0]).split(' ')[0]!==label.toLowerCase())
+    throw Error('Check the '+label+' heading on '+name+'.');
+  const occupied=rows=>rows.some(row=>row.slice(2).some(v=>v!==''));
+  const completed=logged.has(week)||occupied(cells)||occupied(formulas)||occupied(notes);
+  const moves=workout.ex.map(base=>{
+    const edit=phase.moves?.[workout.id]?.[base], id=edit?.id||base;
+    const ex=config.exercises.find(e=>e.id===id), target=edit||group.program.hybrid[id];
+    if (!ex || !target) throw Error('Check the exercise list for '+label+' in '+name+'.');
+    return {base,id,name:ex.name,target:targetLabel_(target)};
+  });
+  return {workout,phase,sheet,start,cells,formulas,completed,moves};
+}
+
+function planEditorData_(week,day) {
+  const ctx=planContext_(week,day), source=planBlock_(ctx,week);
+  const rows=source.moves.map((m,i)=>{
+    // A previously typed exercise or target can be reviewed as a draft.
+    const [name,target]=source.cells[i];
+    if (!source.completed && source.formulas[i].slice(0,2).some(Boolean))
+      throw Error('Keep formulas out of the exercise and target columns.');
+    return source.completed ? [m.name,m.target] : [String(name),String(target)];
+  });
+  return {week,day,ts:ctx.ts,title:weekName_(week)+' · '+source.workout.name,rows,
+    basis:JSON.stringify(source.cells.map(r=>r.slice(0,2))),
+    completed:source.completed,unit:ctx.config.settings.unit,names:ctx.config.exercises.map(e=>e.name)};
+}
+
+function planTarget_(value,row) {
+  const m=String(value).trim().match(/^(\d{1,3})\s*[x×]\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?$/i);
+  if (!m || !+m[1] || +m[1]>500 || !+m[2] || (m[3] && +m[3]<+m[2]))
+    throw Error('Row '+row+' needs sets and reps such as 3 x 8-12 or 2 x 10.');
+  return {sets:+m[1],reps:+m[2],top:+(m[3]||m[2])};
+}
+
+function planExercise_(config,input,target,row) {
+  const name=String(input.name??'').trim().replace(/\s+/g,' ');
+  if (!name || name.length>100 || /^[=+@'-]/.test(name) || !/[a-z]/i.test(name))
+    throw Error('Enter a plain exercise name in row '+row+'.');
+  const matching=config.exercises.filter(e=>planKey_(e.name)===planKey_(name));
+  if (matching.length>1) throw Error('Choose a unique name for '+name+' in LiftCrew.');
+  if (matching.length) return matching[0];
+  if (!['standard','bar','plates','body'].includes(input.equipment))
+    throw Error('Choose equipment for the new exercise '+name+'.');
+  const ex={id:Utilities.getUuid().replace(/-/g,''),name,...target,
+    pl:['bar','plates'].includes(input.equipment),bar:input.equipment==='bar'?(config.settings.unit==='kg'?20:45):0};
+  if (input.equipment==='body') ex.nw=true;
+  config.exercises.push(ex);
+  return ex;
+}
+
+function stageWeekEdits_(request) {
+  const {week,day,ts,rows,basis}=request;
+  const ctx=planContext_(week,day), {config,group}=ctx;
+  const changed='The plan or sheet changed. Close this window, sync and reopen the editor.';
+  if (ts!==ctx.ts || !Array.isArray(rows) || rows.length!==6) throw Error(changed);
+  const source=planBlock_(ctx,week), before=weightGrid_(config), count=config.exercises.length;
+  if (JSON.stringify(source.cells.map(r=>r.slice(0,2)))!==basis) throw Error(changed);
+  const changes=[];
+  source.moves.forEach((old,i)=>{
+    const row=source.start+i, target=planTarget_(rows[i].target,row);
+    const ex=planExercise_(config,rows[i],target,row);
+    if (ex.id!==old.id || targetLabel_(target)!==old.target)
+      changes.push({i,old,ex,target,weeks:[]});
+  });
+  if (!changes.length) throw Error('Change an exercise, set count or rep range first.');
+  const patches=[], skipped=[];
+  for (let n=week;n<=12 && changes.some(c=>!c.stop);n++) {
+    const block=n===week?source:planBlock_(ctx,n);
+    const {workout,phase,cells,formulas,moves,sheet,start,completed}=block;
+    const lineup=moves.map(m=>m.name), headings=cells.map(row=>row[0]);
+    if (completed) skipped.push(n);
+    for (const c of changes) {
+      if (c.stop) continue;
+      const {i,old,ex,target}=c, current=moves[i];
+      // Stop just this slot at a scheduled exercise or target transition.
+      // Other Friday exercises can continue through the leg press switch.
+      if (current.id!==old.id || current.target!==old.target) { c.stop=n; continue; }
+      if (completed) continue;
+      const row=start+i;
+      if (formulas[i][0] || formulas[i][1])
+        throw Error('Check the formula in '+weekName_(n)+' row '+row+'.');
+      if (n!==week && (planKey_(cells[i][0])!==planKey_(current.name) ||
+          targetLabel_(planTarget_(cells[i][1],row))!==current.target)) {
+        c.stop=n; continue;
+      }
+      const area=sheet.getRange(row,1,1,2);
+      if (!area.canEdit()) throw Error('Check editing access to '+weekName_(n)+' row '+row+'.');
+      lineup[i]=headings[i]=ex.name;
+      c.weeks.push(n);
+      patches.push({area,previous:cells[i].slice(0,2),next:[ex.name,targetLabel_(target)]});
+      const byWorkout=phase.moves||(phase.moves={});
+      const slots=byWorkout[workout.id]||(byWorkout[workout.id]={});
+      if (!group.program.hybrid[ex.id]) group.program.hybrid[ex.id]={...target};
+      if (current.base===ex.id && targetLabel_(group.program.hybrid[ex.id])===targetLabel_(target)) {
+        delete slots[current.base];
+        if (!Object.keys(slots).length) delete byWorkout[workout.id];
+        if (!Object.keys(byWorkout).length) delete phase.moves;
+      } else slots[current.base]={id:ex.id,...target};
+    }
+    if (!completed && [lineup,headings].some(names=>new Set(names.map(planKey_)).size!==names.length))
+      throw Error('Each exercise must appear once per workout. Check '+weekName_(n)+'.');
+  }
+  const lines=changes.map(({old,ex,target,weeks,stop})=>{
+    if (!weeks.length) throw Error('No eligible weeks for '+old.name+'. Completed workouts and scheduled changes are protected.');
+    return old.name+' ('+old.target+') → '+ex.name+' ('+targetLabel_(target)+')\n'+weekList_(weeks)+
+      (stop?' · stops before '+weekName_(stop)+' because the plan changes.':'');
+  });
+  const added=config.exercises.slice(count);
+  for (const ex of added) {
+    const equipment=ex.nw?'reps only':!ex.pl?'dumbbells, cable or machine':ex.bar?'barbell, '+ex.bar+' '+config.settings.unit:'plate loaded';
+    lines.push('New exercise · '+ex.name+' · '+equipment+(ex.nw?'':'. Set starting loads in Weights before training.'));
+  }
+  if (skipped.length) lines.push('Kept workouts with saved results or notes · '+weekList_(skipped)+'.');
+  if (changes.some(c=>c.target.sets>3)) lines.push('Log keeps all sets. The weekly grid shows the first three.');
+  return {config,changes,patches,before,summary:lines.join('\n\n')};
+}
+
+function previewWeekEdits(request) {
+  return withLock_(()=>stageWeekEdits_(request).summary);
+}
+
+function applyWeekEdits(request,preview) {
+  return withLock_(()=>{
+    const current=readConfig_();
+    if (current.weightIssue) throw Error(current.weightIssue);
+    const {config,changes,patches,before,summary}=stageWeekEdits_(request);
+    if (!preview || preview!==summary) throw Error('The affected weeks changed. Preview again before applying.');
+    const after=weightGrid_(config), sheet=sheet_(WTS), written=[];
+    const ts=Math.max(Date.now(),current.ts+1);
+    let expanded=false;
+    try {
+      if (after[0].length>before[0].length) {
+        const issue=writeWeightGrid_(sheet,before,after);
+        if (issue) throw Error(issue);
+        expanded=true;
+      }
+      for (const patch of patches) {
+        patch.area.setValues([patch.next]);
+        written.push(patch);
+      }
+      SpreadsheetApp.flush();
+      saveConfig_(ts,config);
+      SpreadsheetApp.flush();
+    } catch (err) {
+      // A failed write should not leave a new weekly label pointing at an
+      // old setup. Never roll back a revision that actually reached Config.
+      if (storedConfig_().ts!==ts) {
+        for (const patch of written) patch.area.setValues([patch.previous]);
+        if (expanded) writeWeightGrid_(sheet,after,before);
+        SpreadsheetApp.flush();
+        throw err;
+      }
+    }
+    let message='Plan saved. Tap Settings → Sync now on each phone before training.';
+    try {
+      const now=new Date(), at=now.toISOString();
+      const local=Utilities.formatDate(now,SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(),'yyyy-MM-dd HH:mm:ss');
+      saveEntries_(changes.map(({i,old,ex,target,weeks})=>({
+        id:'plan-'+ts+'-'+i,phone:'Google Sheets',at,local,date:local.slice(0,10),
+        workout:PLAN_DAYS[request.day]+' · weeks '+weeks.join(', '),person:'Group',exercise:ex.name,
+        action:'Plan change from '+old.name+' ('+old.target+') to '+targetLabel_(target)
+      })));
+    } catch (err) { message+=' Check Entries. The audit row could not be saved.'; }
+    return message;
+  });
+}
+
+// Keep the editor in Code.gs so existing owners can update a single file.
+function planDialog_(data) {
+  const initial=JSON.stringify(data).replace(/</g,'\\u003c');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101318;color:#f4f6fa;font:15px/1.45 system-ui,sans-serif;color-scheme:dark;min-height:100vh;display:flex;flex-direction:column}
+main{padding:20px 24px 14px}small{color:#ccf434;font-size:12px;letter-spacing:.1em;font-weight:750}
+h2{font-size:22px;margin:4px 0}p{margin:4px 0 14px;color:#bdc5d3}section{display:grid;gap:7px}
+.line{display:grid;grid-template-columns:24px minmax(0,1fr) minmax(115px,29%);align-items:center;gap:9px}
+.line span{color:#aab4c1;font-size:13px;text-align:center}.line strong{font-size:13px}
+input,select,button{font:inherit;border:1px solid #39414b;background:#20252d;color:inherit;border-radius:9px;padding:9px 11px}
+input,select{width:100%;font-size:16px}select{grid-column:2/-1;color:#d6f36f}
+input:focus,select:focus,button:focus-visible{outline:2px solid #ccf434}
+button{font-weight:650;cursor:pointer;min-height:42px}button:disabled{opacity:.5;cursor:wait}
+#next{background:#ccf434;color:#101318}footer{position:sticky;bottom:0;padding:12px 24px;background:#161b22;border-top:1px solid #303641}
+nav{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+#review{white-space:pre-line;overflow-wrap:anywhere;padding:16px;background:#1b2029;border-radius:12px;border-left:3px solid #ccf434}
+footer{margin-top:auto}#status{color:#ffbf9b;overflow-wrap:anywhere}#status:not(:empty){margin-bottom:10px}
+[hidden]{display:none!important}@media(max-width:480px){main,footer{padding:12px}.line{gap:5px;grid-template-columns:18px minmax(0,1fr) 110px}input{padding:9px 6px}}
+</style></head><body>
+<main><small>LIFTCREW &nbsp; / &nbsp; HYBRID PPL</small><h2 id="heading"></h2>
+<p id="hint"></p><datalist id="exercises"></datalist>
+<section id="form"><div class="line"><span></span><strong>Exercise</strong><strong>Sets × reps</strong></div></section>
+<div id="review" hidden></div></main>
+<footer><div id="status" role="status"></div><nav><button id="cancel">Cancel</button><button id="next">Preview weeks</button></nav></footer>
+<script>
+const data=${initial};
+const get=id=>document.getElementById(id),form=get('form'),review=get('review'),next=get('next'),cancel=get('cancel');
+const key=name=>name.trim().toLowerCase().replace(/\\s+/g,' ');
+const existing=new Set(data.names.map(key)), inputs=[];
+for(const name of data.names)get('exercises').append(new Option(name,name));
+get('heading').textContent=data.title;
+const help=(data.completed?'This workout has results. Changes start with the next matching week. ':'')+
+  'Choose a lift or type a new one. Use 3 x 8-12 or 2 x 10. Finish and sync all workouts first.';
+get('hint').textContent=help;
+data.rows.forEach(([name,target],i)=>{
+  const row=document.createElement('div');
+  row.className='line';
+  row.innerHTML='<span></span><input list="exercises" maxlength="100" autocomplete="off"><input maxlength="22"><select hidden><option value="">Select equipment for the new exercise</option><option value="standard">Dumbbells, cable or machine</option><option value="bar">Barbell ('+(data.unit==='kg'?'20 kg':'45 lb')+')</option><option value="plates">Plate loaded, no bar weight</option><option value="body">Bodyweight, reps only</option></select>';
+  const [number,lift,range,gear]=row.children;
+  number.textContent=i+1;
+  for(const [field,label] of [[lift,'Exercise'],[range,'Sets and reps'],[gear,'Equipment']])field.setAttribute('aria-label',label+' '+(i+1));
+  lift.value=name;range.value=target;
+  lift.oninput=()=>{gear.hidden=!lift.value.trim()||existing.has(key(lift.value))};
+  lift.oninput();
+  inputs.push({lift,range,gear});form.append(row);
+});
+let request,summary;
+form.oninput=()=>{get('status').textContent=''};
+function busy(value,message=''){
+  next.disabled=cancel.disabled=value;
+  for(const field of form.querySelectorAll('input,select'))field.disabled=value;
+  get('status').textContent=message;
+}
+function edit(){
+  summary=null;review.hidden=true;form.hidden=false;
+  get('hint').textContent=help;next.textContent='Preview weeks';cancel.textContent='Cancel';busy(false);
+}
+cancel.onclick=()=>summary?edit():google.script.host.close();
+next.onclick=()=>{
+  if(next.disabled)return;
+  const run=google.script.run.withFailureHandler(error=>{edit();busy(false,error.message)});
+  if(!summary){
+    const {week,day,ts,basis}=data;
+    request={week,day,ts,basis,rows:inputs.map(({lift,range,gear})=>({name:lift.value,target:range.value,equipment:gear.value}))};
+    busy(true,'Checking workouts and saved results…');
+    run.withSuccessHandler(text=>{
+      summary=text;form.hidden=true;review.hidden=false;review.textContent=text;
+      get('hint').textContent='Review the changes for everyone. Earlier weeks and saved workouts stay in place.';
+      next.textContent='Apply to future weeks';cancel.textContent='Back';busy(false);window.scrollTo(0,0);
+    }).previewWeekEdits(request);
+  }else{
+    busy(true,'Saving the plan…');
+    run.withSuccessHandler(text=>{
+      summary=null;get('hint').textContent='';review.textContent=text;
+      next.hidden=true;cancel.textContent='Done';busy(false);window.scrollTo(0,0);
+    }).applyWeekEdits(request,summary);
+  }
+};
+</script></body></html>`;
+}
+
 // Only fill the four result cells for a unique lifter, day and exercise in the existing template.
 // Dates, formulas and manual results stay intact. Log is the full record, including extra sets.
 function fillWeeks_(rows, positions) {
@@ -442,9 +768,12 @@ function sharedBar_(d) {
         !Number.isInteger(d.week) || d.week<1 || d.week>12 || !/^\d{4}-\d\d-\d\d$/.test(d.date) ||
         !Array.isArray(d.ex) || !d.ex.length || new Set(d.ex).size!==d.ex.length || !d.ex.includes(d.cur))
       return fail('Check the group, week and lifters.');
+    const edits=g.program.weeks[d.week-1]?.moves?.[w.id];
+    if (edits && d.weekPlan!==1) return fail('Reopen the updated app before sharing this workout.');
     const moves=[];
     for (const id of d.ex) {
-      const ex=c.exercises.find(x=>x.id===id), target=g.program.hybrid[id];
+      const ex=c.exercises.find(x=>x.id===id);
+      const target=w.ex.map(key=>edits?.[key]).find(change=>change?.id===id)||g.program.hybrid[id];
       const weights=d.weights?.[moves.length];
       if (!ex || !target || !Number.isInteger(target.sets) || target.sets<1 ||
           !Array.isArray(weights) || weights.length!==ids.length || !weights.every(validWeight))
@@ -453,6 +782,7 @@ function sharedBar_(d) {
     }
     const board={revision:1,ts:cfg.ts,group:g.id,workout:w.id,week:d.week,date:d.date,
       present:ids,cur:d.cur,moves,closed:false};
+    if (edits) board.weekPlan=1;
     const codes=ids.map(()=>Utilities.getUuid().replace(/-/g,'').slice(0,12).toUpperCase());
     // Older hosts cannot distinguish skipped turns from completed sets.
     if (d.setControls===true) board.setControls=true;
@@ -462,6 +792,8 @@ function sharedBar_(d) {
   }
   if (!host && seat<0) return fail('The code is invalid or the workout expired.');
   const board=saved.board;
+  if (board.weekPlan && !host && d.op==='read' && d.previous && d.weekPlan!==1)
+    return fail('Reopen the updated app before joining this workout.');
   if (board.tools && !host && d.op==='read' && d.previous && !d.tools)
     return fail('Reopen the updated app before joining this workout.');
   if (d.op==='read' || board.closed) return view(saved,false);

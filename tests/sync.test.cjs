@@ -29,6 +29,8 @@ class Sheet {
     const matrix=map=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>map[[r+i,c+j]]??''));
     return {
       getSheet:()=>this,
+      getRow:()=>r,
+      canEdit:()=>!this.readOnly,
       getA1Notation:()=>{
         let col='';
         for(let i=c;i>0;i=Math.floor((i-1)/26))col=String.fromCharCode(65+(i-1)%26)+col;
@@ -57,11 +59,15 @@ class Sheet {
 function backend(lock={waitLock(){},releaseLock(){}}){
   const tabs={};
   const properties=new Map();
-  const notices=[];
+  const notices=[],ui={ButtonSet:{},alert:message=>notices.push(message),
+    createMenu:name=>({addItem:(item,action)=>({addToUi:()=>{ui.menu={name,item,action}}})}),
+    showModalDialog:dialog=>{ui.html=dialog.html}};
   const book={getSheetByName:n=>tabs[n],insertSheet:n=>tabs[n]=new Sheet(n),
+    getActiveRange:()=>ui.range,
     getSpreadsheetTimeZone:()=>'UTC',toast:message=>notices.push(message)};
   const ctx=vm.createContext({
-    SpreadsheetApp:{getActiveSpreadsheet:()=>book,flush(){}},
+    SpreadsheetApp:{getActiveSpreadsheet:()=>book,getUi:()=>ui,flush(){}},
+    HtmlService:{createHtmlOutput:html=>({html,setHeight(){return this},setWidth(){return this}})},
     LockService:{getScriptLock:()=>lock},
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>properties.get(k)||null,
       setProperty:(k,v)=>{assert.ok(Buffer.byteLength(v)<=9000);properties.set(k,v)}})},
@@ -73,7 +79,7 @@ function backend(lock={waitLock(){},releaseLock(){}}){
   vm.runInContext(script,ctx);
   const send=data=>data?ctx.doPost({postData:{contents:JSON.stringify(data)}}):ctx.doGet();
   const edit=range=>ctx.onEdit({range,source:book});
-  return {tabs,send,edit,notices};
+  return {tabs,send,edit,notices,ui,ctx};
 }
 
 function phone(send,{confirm,alert,stored}={}){
@@ -1421,7 +1427,8 @@ test('Hybrid sync expands the Weights grid, shares targets and merges two phones
 
 // Match the workbook's layout without checking anybody's actual roster into the repo.
 function addWeek(tabs,n=1) {
-  const page=tabs['Week '+String(n).padStart(2,'0')]=new Sheet();
+  const name='Week '+String(n).padStart(2,'0');
+  const page=tabs[name]=new Sheet(name);
   const g=page.rows=Array.from({length:36},()=>Array(14).fill(''));
   g[2][2]='EXAMPLE B';g[2][6]='Example C';g[2][10]='  Example A ';
   g[3]=['Exercise','Target',...Array(3).fill(['Weight','S1','S2','S3']).flat()];
@@ -1429,6 +1436,283 @@ function addWeek(tabs,n=1) {
   g[25][0]='FRIDAY / LEGS';g[31][0]='Cable Crunch';
   return page;
 }
+
+
+async function planCrew(){
+  const book=await weightCrew(),{host,ctx,tabs}=book;
+  const weeks=[null], g=host.grp();
+  g.start='2026-12-14';host.save(1);await host.sync();
+  for(let n=1;n<=12;n++){
+    const page=addWeek(tabs,n);weeks.push(page);
+    const days=host.gWorkouts().filter(w=>w.weeks.includes(n));
+    days.forEach((w,d)=>{
+      page.rows[4+d*7][0]=w.name;
+      w.ex.forEach((id,i)=>{
+        const e=host.S.exercises.find(e=>e.id===id),target=g.program.hybrid[id];
+        page.rows[5+d*7+i].splice(0,2,e.name,target.sets+' x '+target.reps+'-'+target.top);
+      });
+    });
+  }
+  const form=(day=1,week=2)=>{
+    const data=ctx.planEditorData_(week,day);
+    return {...data,rows:data.rows.map(([name,target])=>({name,target}))};
+  };
+  const apply=r=>ctx.applyWeekEdits(r,ctx.previewWeekEdits(r));
+  return {...book,weeks,form,apply};
+}
+
+test('Sheets menu reviews a multi-row Week 02 change before saving once to all matching weeks and three phones',async()=>{
+  const {host,ctx,send,ui,weeks,tabs,form,apply}=await planCrew();
+  ctx.onOpen();
+  assert.equal(ui.menu.name,'LiftCrew');
+  ui.range=weeks[2].getRange(13,1);
+  ctx[ui.menu.action]();
+  assert.match(ui.html,/Preview weeks/);
+  assert.match(ui.html,/Week 02 · Tuesday/);
+  const old=send(), before=JSON.parse(old.config), second=phone(send),third=phone(send);
+  await second.sync();await third.sync();second.S.group=third.S.group=host.S.group;
+  const req=form();
+  req.rows[0]={name:'Cable Front Raise',target:'2 × 8–12',equipment:'standard'};
+  req.rows[1].target='4 x 10';
+  const review=ctx.previewWeekEdits(req);
+  assert.match(review,/Weeks 02–12/);
+  assert.match(review,/first three/);
+  assert.equal(send().ts,old.ts);
+  assert.equal(weeks[2].rows[12][0],'DB Front Raise');
+  assert.throws(()=>ctx.applyWeekEdits(req,''),/Preview/);
+  assert.match(apply(req),/Plan saved/);
+  assert.throws(()=>apply(req),/changed/);
+  const updated=send(), after=JSON.parse(updated.config);
+  assert.equal(updated.ts,old.ts+1);
+  assert.deepEqual(after.weights,before.weights);assert.deepEqual(after.orm,before.orm);
+  assert.deepEqual(after.workouts,before.workouts);
+  assert.deepEqual(after.groups[0],before.groups[0]);
+  assert.equal(tabs.Weights.rows[0].at(-1),'Cable Front Raise');
+  assert.equal(tabs.Weights.getRange(2,tabs.Weights.rows[0].length).getValue(),'');
+  assert.equal(tabs.Entries.rows.length,3);assert.equal(tabs.Entries.rows[1][2],'Google Sheets');
+  assert.equal(tabs.Log,undefined);assert.equal(weeks[1].rows[12][0],'DB Front Raise');
+  for(const sheet of weeks.slice(2)){
+    assert.deepEqual(sheet.rows[12].slice(0,2),['Cable Front Raise','2 x 8-12']);
+    assert.equal(sheet.rows[13][1],'4 x 10');
+  }
+  for(const p of [host,second,third]){
+    await p.minute();
+    const ex=p.S.exercises.find(e=>e.name==='Cable Front Raise');
+    assert.ok(ex&&!ex.pl);
+    assert.equal(p.datedPlan('2026-12-22').ids[0],ex.id);
+    assert.notEqual(p.datedPlan('2026-12-15').ids[0],ex.id);
+    p.U.plan='setup';p.U.previewWeek=2;
+    assert.match(p.V.workouts(),/Cable Front Raise<.b> · .*2 × 8–12/);
+    const s=beginHybrid(p,1,2);
+    assert.equal(s.cur,ex.id);assert.equal(s.hybrid[ex.id].sets,2);assert.equal(s.hybrid[s.ex[1]].sets,4);
+    assert.equal(s.hybrid[s.ex[1]].reps,10);assert.equal(s.hybrid[s.ex[1]].top,10);
+  }
+});
+
+test('Future changes stop at the Friday switch per slot and keep shared exercise targets separate on deload weeks',async()=>{
+  const {host,form,weeks,apply,ctx}=await planCrew();
+  const req=form(3);
+  req.rows[0]={name:'Belt Squat',target:'2 x 6-8',equipment:'plates'};
+  req.rows[5].target='2 x 8-10';
+  assert.match(ctx.previewWeekEdits(req),/stops before Week 07/);
+  apply(req);await host.sync();
+  assert.equal(weeks[6].rows[26][0],'Belt Squat');
+  assert.equal(weeks[7].rows[26][0],'Leg Press');
+  assert.equal(weeks[12].rows[31][1],'2 x 8-10');
+  assert.equal(weeks[12].rows[10][1],'3 x 12-20');
+  const g=host.grp(),crunch=host.gWorkouts()[0].ex[5];
+  assert.equal(g.program.hybrid[crunch].sets,3);
+  const s=beginHybrid(host,4,12);
+  assert.equal(s.hybrid[crunch].sets,2);
+  assert.ok(s.deload);assert.equal(s.k,0.9);
+  assert.ok(!g.program.weeks[0].moves);
+});
+
+test('Saved day results, notes, formulas and Log-only workouts survive, even in the starting week',async()=>{
+  const {host,form,weeks,apply,ctx,send,tabs}=await planCrew();
+  weeks[2].rows[5][2]=100;weeks[3].notes[[10,8]]='manual note';
+  weeks[4].formulas[[6,3]]='=100+5';
+  send({action:'logV2',rows:[{id:'prior',workout:'Wk 5 · Monday — Push',sets:[9]}]});
+  const log=JSON.stringify(tabs.Log);
+  const req=form(0);assert.equal(req.completed,true);
+  req.rows[0].target='2 x 6-8';
+  assert.match(ctx.previewWeekEdits(req),/saved results or notes · Weeks 02–05/);
+  apply(req);await host.sync();
+  for(let n=1;n<=5;n++){
+    assert.equal(weeks[n].rows[5][1],'3 x 6-10');
+    assert.equal(host.grp().program.weeks[n-1].moves,undefined);
+  }
+  assert.equal(weeks[2].rows[5][2],100);assert.equal(weeks[6].rows[5][1],'2 x 6-8');
+  assert.equal(JSON.stringify(tabs.Log),log);
+  const s=beginHybrid(host,0,6);
+  assert.equal(s.reduced[s.cur].a,90);assert.equal(s.hybrid[s.cur].sets,2);
+});
+
+test('Re-edit a changed slot with an existing lift, respecting later edits, its own weights and a custom date',async()=>{
+  const {form,apply,host,weeks,x}=await planCrew();
+  const g=host.grp(),w=host.gWorkouts()[1];g.schedule={'2026-12-22':{id:w.id,ex:[w.ex[1]]}};
+  host.save(1);await host.sync();
+  const later=form(1,8);later.rows[0].target='4 x 5';apply(later);
+  const first=form();first.rows[0].name='barbell bench press';apply(first);
+  const next=form(1,4);next.rows[0].target='2 x 8';apply(next);
+  assert.equal(weeks[2].rows[12][0],'Barbell Bench Press');
+  assert.equal(weeks[3].rows[12][1],'3 x 15-20');assert.equal(weeks[4].rows[12][1],'2 x 8');
+  assert.equal(weeks[8].rows[12][0],'DB Front Raise');assert.equal(weeks[8].rows[12][1],'4 x 5');
+  await host.sync();
+  assert.equal(host.datedPlan('2026-12-22').ids.join(),w.ex[1]);
+  assert.equal(host.datedPlan('2026-12-29').ids[0],x);
+  const s=beginHybrid(host,1,4);
+  assert.equal(s.cur,x);assert.equal(host.wOf('a',x),100);
+  logReps(host,'a',[7,7]);await host.A.finish();
+  assert.deepEqual(weeks[4].rows[12].slice(10),[100,7,7,'']);
+});
+
+
+test('A raw Week 02 draft needs menu approval and a bad paste, duplicate or changed future cell cannot silently spread',async()=>{
+  const {send,ctx,form,weeks,apply}=await planCrew();
+  const before=send();
+  weeks[2].rows[12][0]='Reverse Fly';
+  ctx.onEdit({range:weeks[2].getRange(13,1)});
+  const req=form();
+  assert.equal(req.rows[0].name,'Reverse Fly');
+  assert.equal(send().ts,before.ts);
+  assert.throws(()=>apply(req),/equipment/);
+  req.rows[0].equipment='standard';
+  for(const target of ['3 x 10-5','-3 x 12','0 x 1','1 x 0','40000 x 12','2 x 8 lb','10']){
+    req.rows[2].target=target;
+    assert.throws(()=>apply(req),/sets and reps/);
+  }
+  req.rows[2].target='2 x 10';
+  for(const name of ['=30','',"+foo",'DB Curl']){
+    req.rows[0].name=name;
+    assert.throws(()=>apply(req),/exercise name|appear once/);
+  }
+  req.rows[0].name='Reverse Fly';
+  weeks[4].formulas[[13,1]]='=A14';
+  assert.throws(()=>apply(req),/formula/);
+  delete weeks[4].formulas[[13,1]];
+  weeks[4].rows[12][0]='Other';
+  assert.match(ctx.previewWeekEdits(req),/before Week 04/);
+  assert.equal(send().config,before.config);
+  apply(req);
+  assert.equal(weeks[3].rows[12][0],'Reverse Fly');
+  assert.equal(weeks[4].rows[12][0],'Other');
+  assert.equal(weeks[5].rows[12][0],'DB Front Raise');
+  assert.equal(weeks[12].rows[14][1],'2 x 10');
+});
+
+test('Recheck the preview under lock when phone results, setup or a protected sheet change',async()=>{
+  const {ctx,send,form,weeks,host,x}=await planCrew(), req=form();
+  req.rows[1].target='2 x 12';
+  const preview=ctx.previewWeekEdits(req);
+  weeks[3].rows[13][2]=65;
+  assert.throws(()=>ctx.applyWeekEdits(req,preview),/affected weeks/);
+  weeks[3].rows[13][2]='';weeks[8].readOnly=true;
+  assert.throws(()=>ctx.applyWeekEdits(req,preview),/editing access/);
+  weeks[8].readOnly=false;
+  host.S.weights.a[x]=110;host.save(1);await host.sync();
+  assert.throws(()=>ctx.applyWeekEdits(req,preview),/plan or sheet changed/);
+  assert.equal(JSON.parse(send().config).weights.a[x],110);
+  assert.equal(weeks[2].rows[13][1],'3 x 12-15');
+});
+
+test('A failed write restores the original labels, Weights headers and crew revision',async()=>{
+  const {send,form,weeks,apply,grid}=await planCrew(), req=form(0);
+  const before=send(),names=grid.rows[0].slice();
+  req.rows[0]={name:'Practice Lift',equipment:'bar',target:'4 x 6-9'};
+  const range=weeks[7].getRange.bind(weeks[7]);
+  weeks[7].getRange=(...args)=>{
+    const area=range(...args);
+    if(args[0]===6)area.setValues=()=>{throw Error('write failed')};
+    return area;
+  };
+  assert.throws(()=>apply(req),/write failed/);
+  assert.equal(send().ts,before.ts);
+  assert.equal(send().config,before.config);
+  assert.deepEqual(grid.rows[0].filter(Boolean),names);
+  for(const page of weeks.slice(1))assert.equal(page.rows[5][0],'Barbell Bench Press');
+});
+
+test('A new spreadsheet exercise uses fresh working weights, follows a linked set count and blocks changes until closed',async()=>{
+  const {host,send,form,weeks,apply,ctx,grid}=await planCrew(), req=form();
+  req.rows[0]={name:'Strict Press',target:'2 x 6-10',equipment:'bar'};
+  apply(req);
+  const col=grid.rows[0].indexOf('Strict Press')+1;
+  grid.getRange(2,col,2,1).setValues([[75],[65]]);
+  await host.sync();
+  const p=phone(send,{confirm:()=>true,alert:assert.fail});
+  await p.sync();
+  const s=beginHybrid(host,1,2);
+  assert.equal(host.S.exercises.find(e=>e.id===s.cur).bar,45);
+  await host.A.startBar();
+  assert.ok(host.S.session.link?.host);
+  assert.throws(()=>ctx.planEditorData_(3,1),/Finish the linked workout/);
+  p.fields['#barJoin'].value=host.S.session.link.codes[1];await p.A.joinBar();
+  assert.equal(p.S.session.cur,s.cur);assert.equal(p.S.session.hybrid[s.cur].sets,2);
+  assert.equal(p.S.session.link.weights[s.cur].b,65);
+  for(let j=0;j<2;j++){
+    await linkedReps(host,'a',j,10);await p.barRequest();
+    await linkedReps(p,'b',j,9);await host.barRequest();
+  }
+  await host.A.finish();
+  assert.deepEqual(weeks[2].rows[12].slice(10),[75,10,10,'']);
+  assert.equal(host.S.weights.a[s.cur],80);
+  assert.equal(grid.getRange(2,col).getValue(),80);
+  assert.ok(form(1,3));
+});
+
+test('A single-phone session keeps its original targets and the phone uses the new plan after Finish',async()=>{
+  const {host,form,apply,weeks}=await planCrew(),req=form();
+  const s=beginHybrid(host,1,2);
+  req.rows[0].target='2 x 5';
+  apply(req);await host.sync();
+  assert.equal(s.hybrid[s.cur].sets,3);
+  assert.match(host.U.sync,/until the workout ends/);
+  await host.A.finish();
+  const next=beginHybrid(host,1,3);
+  assert.equal(next.hybrid[next.cur].sets,2);
+  assert.equal(weeks[1].rows[12][1],'3 x 15-20');
+});
+
+test('No plan update leaks through the web app, an old config writer or a conflicting Weights expansion',async()=>{
+  const {send,form,apply,ctx,weeks,grid}=await planCrew(), request=form(2,12);
+  request.rows[0]={name:'New Exercise',equipment:'body',target:'3 x 12'};
+  const first=send(), col=grid.rows[0].length+1;
+  grid.insertColumnsAfter(grid.getMaxColumns(),1);
+  const adjacent=grid.getRange(1,col);
+  adjacent.setValues([['Personal notes']]);
+  assert.throws(()=>apply(request),/extra cells/);
+  assert.equal(send().ts,first.ts);assert.equal(adjacent.getValue(),'Personal notes');
+  adjacent.setValues([['']]);
+  assert.equal(send({action:'applyWeekEdits',request}).ok,false);
+  const formula=grid.formulas;
+  formula[[2,2]]='=1';
+  assert.throws(()=>apply(request),/formula/);
+  delete formula[[2,2]];
+  const preview=ctx.previewWeekEdits(request);
+  assert.match(preview,/Week 12/);assert.match(preview,/reps only/);
+  ctx.applyWeekEdits(request,preview);
+  const saved=send();
+  assert.equal(saved.weekPlan,1);
+  assert.equal(send({action:'configV2',config:JSON.parse(first.config),baseTs:saved.ts}).ok,false);
+  assert.equal(send().config,saved.config);
+  assert.equal(weeks[12].rows[19][0],'New Exercise');
+  weeks[12].rows[19][3]=7;
+  const retry=form(2,12);retry.rows[0].target='3 x 14';
+  assert.throws(()=>apply(retry),/No eligible weeks/);
+});
+
+test('The editor escapes sheet text and declines selections outside a weekly workout',async()=>{
+  const {ui,ctx,grid,weeks,notices}=await planCrew();
+  ui.range=grid.getRange(3,3);
+  ctx.editFutureWeeks();
+  assert.match(notices[0],/Select a workout/);
+  weeks[2].rows[12][0]='</script><em>example</em>';
+  ui.range=weeks[2].getRange(13,1);
+  ctx.editFutureWeeks();
+  assert.doesNotMatch(ui.html,/<em>example/);
+  assert.equal(ui.html.split('</script>').length,2);
+});
 
 test('Hybrid Finish puts actual loads under the right name and keeps next weights separate',async()=>{
   const {send,tabs}=backend(),p=hybridPhone(send),page=addWeek(tabs,7);
