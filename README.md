@@ -158,6 +158,18 @@ After **Finish**, the weekly page shows the actual load and first three sets und
 
 If you see **Saved to Log** with an Apps Script update message, check the connected deployment before trying again. Update the existing deployment once and reopen the app twice online. On the phone that finished the workout, open **Log → Sync now** and tap **Retry weekly tab** on the affected workout. This checks the saved Log rows first. It leaves the Log and manually edited cells alone. A different workbook or edited log row can prevent a match.
 
+### Move a finished workout to a new spreadsheet
+
+Switching the connection syncs the crew setup and pending rows. Workouts that already synced to the old spreadsheet stay in the phone’s Log. To start a new, empty spreadsheet Log with one saved Hybrid PPL workout, use the phone that finished it.
+
+1. Between workouts, open **Log → Sync now**. Check the web app ending and confirm the crew and working weights are correct.
+2. Find the saved workout by date and tap **Retry weekly tab**. Confirm the check. If the spreadsheet has no Log entries, an option appears at the top of Log.
+3. Check the date, lifters and web app ending. Tap **Copy workout to Log** and confirm. Verify the **Log** and **Week** tabs in Sheets. This uses the original sets and leaves next time’s working weights alone.
+
+If the copy was unconfirmed, use **Retry weekly tab** again to check the saved rows. If the Log already has different entries or the crew differs, the app stops. Keep your phone history and CSV backup. Do not finish the same workout again.
+
+### Entry history
+
 The **Entries** tab records workout actions and manual weight or max changes with UTC and phone-local time, the lifter and a phone ID. Find that ID under **Settings**. It identifies the app installation, so separate installations on one device may have different IDs. Linked entries arrive as they are accepted. One-phone workout entries upload after Finish. Older workouts cannot supply missing phone IDs or times.
 
 ## Trainer planner

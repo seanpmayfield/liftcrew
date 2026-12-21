@@ -179,6 +179,8 @@ The app talks to an Apps Script web app whose URL the user pastes into Settings.
 
 `readConfig_()` also advertises `workoutTools: 1`. Use that signal to enable entry uploads and `repairWeeks`. The latter verifies the workout against existing Log rows before reusing `fillWeeks_()`. A sticky notice from a past upload and the currently connected script version are independent.
 
+For an empty destination, `retryWeek` recognizes the deployed v8 script’s specific empty-Log error for a nonempty request. A missing or different row in a populated Log must never offer a copy. Bind the temporary offer to the original history item, URL and setup revision. After separate confirmation, recheck the crew and Log before sending just that workout via `logV2`. Preserve original IDs and slots. Do not queue a replay, run Finish, regenerate entries or advance weights.
+
 `weightReview()` offers per-weight decisions only when a baseline exists and shared structures match. Require a current revision and unchanged device snapshot. Retain the explicit whole-setup choice if a merge cannot be made safely.
 
 Rules worth keeping:
