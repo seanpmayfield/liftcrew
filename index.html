@@ -71,6 +71,24 @@ svg.bar{width:100%;height:auto;display:block;margin:8px 0 4px}
 .skipBtn{margin-left:auto;border-radius:10px;background:var(--card2);min-height:44px;padding:8px 12px;font-weight:650;font-size:14px}
 .skipChoices{display:grid;gap:10px}
 .editNote{font-size:14px;color:#b4bac5;margin:10px 0 12px}
+.numberPad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}
+.numberPad button{font-variant-numeric:tabular-nums;min-height:44px;border-radius:10px;background:#282e38;font-size:21px;font-weight:600}
+.numberPad button:active{background:var(--acc);color:var(--accTx)}
+.weightValue{font-size:30px;font-weight:750;text-align:center;padding:8px 4px;min-height:52px}
+.weightBox .adj{margin:8px 0;gap:6px}
+.weightBox .adj button{min-height:44px;padding:8px}
+.weightBox .editNote{margin:7px 0}
+.btn.exerciseBtn{font-size:15px;padding:10px;min-height:44px;margin-bottom:12px}
+.preflight,.liveRow{margin:10px 0}
+.liveRow{border-top:1px solid var(--line);padding-top:8px;margin-bottom:0}
+.notice,.checkDetails{border-left:3px solid #ffb84d;margin:12px 0;padding:5px 10px;color:#ffdfa7;overflow-wrap:anywhere}
+.notice button{margin-top:8px}
+.reportButton{display:block;min-height:44px;margin:12px auto 0;color:#b9c2ce;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+.reportBody{display:grid;gap:10px}
+.reportBody textarea{background:var(--card2);color:var(--tx);padding:12px;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;resize:vertical;width:100%;box-sizing:border-box}
+.reportBody pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c6ccd6;font:inherit;font-size:14px;line-height:1.45;margin:0}
+.reportBody summary{padding:10px 0;font-size:14px}
+.checkDetails summary{min-height:34px}
 .set.ok{background:var(--acc);border-color:var(--acc);color:var(--accTx)}
 .set.low{background:#ffb84d;border-color:#ffb84d;color:#201400}
 .lift{border-radius:16px;padding:12px;background:var(--card);border:1px solid var(--line)}
@@ -169,6 +187,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>String(+(+n||0).toFixed(2));
 const uid=()=>Math.random().toString(36).slice(2,9);
+const APP_VERSION='8';
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const PLATES={lb:[[45,8],[35,2],[25,4],[10,4],[5,4],[2.5,2]],kg:[[25,2],[20,6],[15,2],[10,4],[5,4],[2.5,2],[1.25,2]]};
 const BAR={lb:45,kg:20};
@@ -231,6 +250,23 @@ function parseWeeks(t){const o=new Set();String(t).split(/[,\s]+/).forEach(x=>{c
   for(let i=+m[1];i<=+(m[2]||m[1])&&o.size<200;i++)if(i>0)o.add(i)});return[...o].sort((x,y)=>x-y)}
 const U={workout:null,present:null,sel:null,sheet:null,reps:null,open:null,sync:''};
 function save(cfgChanged){if(cfgChanged)S.cfgDirty=true;localStorage.setItem(KEY,JSON.stringify(S));if(cfgChanged)later()}
+// An installation label identifies the source of an entry without reading a hardware ID.
+function phoneID(){
+  if(!S.phoneID){S.phoneID=uid().toUpperCase();save()}
+  return S.phoneID;
+}
+function workoutEntry(s,d){
+  const id=d.exercise||s.cur,pid=d.pid,j=d.index;
+  const saved=s.sets[id]?.[pid]?.[j],previous=s.sw?.[id]?.[pid]?.[j];
+  const action=d.op==='skip'?'skip '+d.scope:d.op==='reps'&&saved!=null?'edit reps':
+    d.op==='omit'&&s.omitted?.[id]?'restore exercise':d.op==='swap'?'replace with '+E(d.to).name:d.op;
+  const now=new Date(),at=now.toISOString(),phone=phoneID();
+  return {id:phone+'-'+at+'-'+uid(),at,local:today()+' '+now.toTimeString().slice(0,8),phone,date:s.date,workout:s.name,
+    person:pid?P(pid)?.name:'Group',exercise:E(id)?.name,action,set:j==null?'':j+1,
+    weight:d.weight??(saved!=null&&d.op==='reps'?previous:d.actual)??previous??'',
+    unit:unit(),reps:d.reps??saved??''};
+}
+function record(s,d){(s.entries??=[]).push(workoutEntry(s,d))}
 const P=id=>S.people.find(p=>p.id===id), E=id=>S.exercises.find(e=>e.id===id);
 const own=(pid,exId)=>+(S.weights[pid]&&S.weights[pid][exId])||0;
 // The personal selection is a local guard against slips. Never include it in cfg().
@@ -270,6 +306,17 @@ function addGroup(){
   G.push(g);return g;
 }
 const hybridGroup=()=>S.groups?.find(g=>g.program.hybrid);
+const girlsGroup=()=>S.groups?.find(g=>g.girls||g.name.trim().toLowerCase()==='girls');
+function addGirls(){
+  if(S.session||girlsGroup())return;
+  if(U.conflict!=null)return alert('Resolve the crew setup conflict before adding a group.');
+  if(!confirm('Create Girls with an empty roster and plan? Other groups will keep their members and workouts.'))return;
+  if(!grp())addGroup();
+  const g=addGroup();
+  g.name='Girls';g.girls=true;
+  U.openG=g.id;
+  save(1);A.pickG({id:g.id});
+}
 function installHybrid(){
   if(hybridGroup())return;
   if(S.session)return alert('Finish the active workout first.');
@@ -1884,9 +1931,12 @@ function vStart(){
   ${me?`<p class="phoneNote">${!here?'Choose a group with your name or check This phone in Settings.':solo?'You can log for yourself. Use a shared phone to log for everyone.':U.present.length>1?'Hosting? Start here. Guests join below.':'Select other lifters here to host a shared workout.'}</p>`:''}
   <div style="height:14px"></div>
   <button class="btn" data-act="start" ${U.workout&&U.present.length?'':'disabled'}>Start workout</button>
+  ${S.settings.syncUrl&&hybridGroup()?`<div class="preflight">
+    <div class="row"><div class="grow sm" role="status">${esc(U.linkIssue||U.sync||'Check crew sync before linking phones.')}</div>
+    <button class="btn sm ghost" data-act="sync">Check sync</button></div>${connectionNote()}</div>`:''}
   ${S.settings.syncUrl&&hybridGroup()?`<details class="card" style="margin-top:12px"><summary>Join a shared workout</summary>
     <label class="f" for="barJoin">Your code from the host phone</label>
-    <div class="row"><input id="barJoin" class="grow" maxlength="18" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="12-character code">
+    <div class="row"><input id="barJoin" class="grow" maxlength="18" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(U.joinCode||'')}" placeholder="12-character code">
     <button class="btn sm" data-act="joinBar">Join</button></div></details>`:''}`;
 }
 // Plates per side that come closest to a weight on a standard bar. Only for drawing the 3D bar on
@@ -1980,34 +2030,38 @@ function barPanel(s){
   if(!s.hybrid||!s.week||s.present.length<2)return '';
   const link=s.link;
   if(!link){
+    const help=U.linkIssue?`<div class="notice sm">${esc(U.linkIssue)}
+      ${untouched(s)&&U.conflict==null?'<button class="btn sm ghost" data-act="backToSetup">Back to Today and sync</button>':''}</div>`:'';
     if(waitingToLink(s))return `<div class="card">
       <div class="row"><button class="btn grow" data-act="startBar" ${S.settings.syncUrl?'':'disabled'}>${U.barSending?'Connecting…':'Link phones'}</button>
       <button class="btn sm ghost" data-act="soloBar">One phone</button></div>
-      <p class="phoneNote">Link phones to enter your own sets. Choose One phone only if you’re logging for everyone.</p></div>`;
+      <p class="phoneNote">Link phones to enter your own sets. Choose One phone only if you’re logging for everyone.</p>${help}</div>`;
     if(!S.settings.syncUrl)return '';
-    const started=Object.values(s.sets).some(sets=>Object.values(sets).some(a=>a.length));
+    const started=!beforeFirstSet(s);
     return started?'':`<button class="btn sm ghost" data-act="startBar">${U.barSending?'Connecting…':'Link phones'}</button>
-      <span class="sm mut">Optional · start before the first set</span>`;
+      <span class="sm mut">Optional · start before the first set</span>${help}`;
   }
   const status=link.closed?'Rotation ended. Finish to save.':U.barSending?'Saving…':U.barError||'Linked · '+(link.host?'Host phone':P(link.me).name);
   return `<div class="card" style="padding:10px 12px;margin-bottom:8px"><div class="row">
     <div role="status" class="grow sm">${esc(status)}</div>
     ${link.host&&!link.closed?'<button class="btn sm ghost" data-act="codes">Codes</button>':''}
     ${link.host?'<button class="btn sm ghost" data-act="soloBar">One phone</button>':''}</div>
+    ${!link.closed?`<div class="row liveRow"><span class="grow sm" role="status" id="liveState">${esc(liveStatus())}</span>
+      <button class="btn sm ghost" data-act="refreshBar">Refresh</button></div>`:''}
     ${link.host&&U.codes&&!link.closed?`<p class="sm mut">Give each lifter their code for Today → Join. Keep these private.</p>
       ${s.present.map((id,i)=>id===S.phoneLifter?'':`<div class="row"><span class="grow">${esc(P(id).name)}</span><code style="user-select:all">${esc(link.codes[i])}</code></div>`).join('')}`:''}</div>`;
 }
 function barCan(pid){
   const s=S.session,link=s?.link;
-  if(!s?.present.includes(pid)||waitingToLink(s))return false;
+  if(!s?.present.includes(pid)||waitingToLink(s)||s.omitted?.[s.cur])return false;
   if(link)return myEntry(pid)&&!link.closed&&(link.host||pid===link.me);
   return s.onePhone||myEntry(pid);
 }
-function barWaiting(){
-  return U.sheet||U.reps||U.skip||document.activeElement?.tagName==='INPUT';
+function editing(){
+  return U.sheet||U.reps||U.skip||U.exercise||U.report||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName);
 }
 function barSoft(){
-  if(!barWaiting()&&S.tab==='today')render();
+  if(!editing()&&S.tab==='today')render();
 }
 function barKey(){
   const bytes=window.crypto.getRandomValues(new Uint8Array(16));
@@ -2029,9 +2083,20 @@ function acceptBoard(s,b){
   link.revision=b.revision;link.closed=b.closed;
   s.sets={};s.sw={};s.loads={};s.cur=b.cur;s.lastBar={};
   link.setControls=!!b.setControls;
+  link.tools=b.tools===1;
+  s.ex=b.moves.map(m=>m.id);
+  s.omitted={};s.original={};
   link.weights={};
   for(const m of b.moves){
-    const id=m.id,ex=sessionEx(id);
+    const id=m.id;
+    if(m.omitted)s.omitted[id]=true;
+    if(m.original){
+      s.original[id]=m.original;
+      if(s.previous)s.previous[s.ex.indexOf(id)]=[];
+      const target=S.groups.find(g=>g.id===s.groupId)?.program.hybrid?.[id];
+      if(target)s.hybrid[id]={...target};
+    }
+    const ex=sessionEx(id);
     if(m.last!==undefined)s.lastBar[id]=m.last;
     s.sets[id]={};s.sw[id]={};s.loads[id]={};link.weights[id]={};
     s.present.forEach((pid,i)=>{
@@ -2064,7 +2129,7 @@ function releaseWeights(s){
 function dropGuest(message){
   const s=S.session,me=s.link.me;
   if(s.link.closed)keepLinkedResults(s,s.present);
-  else if(s.ex.every(id=>s.sets[id][me].length>=sessionEx(id).sets))keepLinkedResults(s,[me]);
+  else if(s.ex.every(id=>s.omitted?.[id]||s.sets[id][me].length>=sessionEx(id).sets))keepLinkedResults(s,[me]);
   S.session=null;U.sel=null;U.barError='';U.reps=null;U.sheet=null;U.skip=null;
   save();render();sync();later();
   if(message)alert(message);
@@ -2074,14 +2139,15 @@ async function openBar(join){
   if(U.barSending||!url||join&&s||!join&&(!s?.hybrid||s.link||s.onePhone))return;
   const code=join?$('#barJoin').value.toUpperCase().replace(/[\s-]/g,''):'';
   if(join&&!/^[A-F0-9]{12}$/.test(code))return alert('Enter the 12 characters from the host phone.');
-  if(!join&&Object.values(s.sets).some(st=>Object.values(st).some(a=>a.length)))return alert('Link phones before logging sets.');
-  if(busy)return alert('Wait for crew sync to finish and try again.');
-  if(join)$('#barJoin').blur?.();
+  if(!join&&!beforeFirstSet(s))
+    return alert('Link phones before changing exercises or logging sets.');
+  if(join){U.joinCode=code;$('#barJoin').blur?.()}
   U.barSending=true;
   try{
-    await sync();
+    const ready=await sync();
     if(S.session!==s||S.settings.syncUrl!==url)return;
-    if(!S.cfgTs||S.cfgDirty||S.needInit||U.conflict!=null)throw Error('Finish crew sync before linking phones.');
+    if(U.conflict!=null)throw Error('Compare the two versions of crew data before linking. Your workout entries are safe.');
+    if(!ready||!S.cfgTs||S.cfgDirty||S.needInit)throw Error(U.sync||'Check crew sync before linking phones.');
     let body;
     if(join)body={key:code,op:'read',previous:true};
     else{
@@ -2091,35 +2157,44 @@ async function openBar(join){
         week:s.week,date:s.date,present:s.present,ex:s.ex,cur:s.cur,
         weights:s.ex.map(id=>s.present.map(pid=>E(id).nw?0:activeWeight(pid,id)))};
     }
-    const result=await call({action:'sharedBar',...body});
+    const result=await call({action:'sharedBar',tools:1,...body});
     if(S.session!==s||S.settings.syncUrl!==url)return;
     const b=result.board;
-    if(!b||b.closed)throw Error('This rotation has ended.');
+    if(!b)throw Error('Check the connected web app and update its existing Apps Script deployment.');
+    if(b.closed)throw Error('This rotation has ended.');
     if(join&&result.seat<0)throw Error('Use an individual invitation.');
     if(join&&!myEntry(b.present[result.seat]))throw Error('That code is for another lifter. Check This phone in Settings and ask for your own code.');
     const live=join?boardSession(b):s;
     if(join&&Array.isArray(result.previous))live.previous=result.previous;
     live.link={host:!join,key:body.key,me:b.present[result.seat],codes:result.codes};
-    delete live.pendingHost;
+    delete live.pendingHost;delete U.joinCode;U.linkIssue='';U.lastLive=Date.now();U.barOffline=false;U.pollFailures=0;
     S.session=live;S.tab='today';U.codes=!join;
     acceptBoard(live,b);
-  }catch(e){alert('Could not link phones. '+e.message)}
+  }catch(e){
+    U.linkIssue='Could not link phones. '+(U.service&&!U.service.controls&&U.conflict==null?
+      'Check the connected sheet address and update the existing Apps Script deployment.':e.message);
+    alert(U.linkIssue);
+  }
   finally{U.barSending=false;if(S.session?.link)render();else barSoft()}
 }
 // Polls never replace a focused input. Every write carries the revision the
 // lifter saw, so a slow response or duplicated tap cannot log the next turn.
 async function barRequest(change){
   const s=S.session,link=s?.link;
-  if(!link||link.closed||U.barSending||!change&&(U.barPolling||barWaiting()||document.hidden))return false;
+  if(!link||link.closed||U.barSending||!change&&(U.barPolling||editing()||document.hidden))return false;
   if(change?.pid&&!barCan(change.pid))return false;
   const rev=link.revision;
   if(change){U.barSending=true;render()}else U.barPolling=true;
   let repaint=!!change;
   try{
-    const result=await call({action:'sharedBar',key:link.key,revision:rev,op:'read',...change});
-    if(S.session!==s||s.link!==link||rev!==link.revision||!change&&(U.barSending||barWaiting()))return false;
+    const track=change&&!['select','close'].includes(change.op);
+    const entry=track?workoutEntry(s,change):null;
+    const result=await call({action:'sharedBar',tools:1,key:link.key,revision:rev,op:'read',...change,...(entry&&link.tools?{entry}:{})});
+    if(S.session!==s||s.link!==link||rev!==link.revision||!change&&(U.barSending||editing()))return false;
     const b=result.board;
-    U.barOffline=false;
+    U.barOffline=false;U.lastLive=Date.now();U.pollFailures=0;
+    if(entry&&result.updated&&!link.tools){(S.entryQueue??=[]).push(entry);save();later()}
+    const state=$('#liveState');if(state)state.textContent=liveStatus();
     if(U.barError){U.barError='';repaint=true}
     if(b.revision!==rev){
       repaint=true;
@@ -2133,7 +2208,7 @@ async function barRequest(change){
     return true;
   }catch(e){
     if(S.session===s&&s.link===link&&(change||!U.barSending&&link.revision===rev)){
-      U.barOffline=true;
+      U.barOffline=true;U.pollFailures=Math.min(3,(U.pollFailures||0)+1);
       const msg='Link paused · '+e.message;
       repaint=U.barError!==msg||repaint;U.barError=msg;
     }
@@ -2144,8 +2219,17 @@ async function barRequest(change){
     else if(repaint)barSoft();
   }
 }
-function pollBar(){if(S.session?.link)barRequest()}
-setInterval(pollBar,4500);
+function liveStatus(){
+  if(U.barOffline)return 'Updates paused · retrying';
+  if(!U.lastLive)return 'Checking for updates…';
+  return 'Last checked '+new Date(U.lastLive).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
+}
+function pollBar(){
+  if(!S.session?.link||S.session.link.closed||document.hidden||U.barSending||U.barPolling||editing())return;
+  U.pollAt=Date.now();return barRequest();
+}
+// Visible linked workouts check every two seconds. Back off on failure.
+setInterval(()=>{if(Date.now()-(U.pollAt||0)>=2000*2**(U.pollFailures||0))pollBar()},1000);
 window.addEventListener('online',pollBar);
 document.addEventListener('visibilitychange',pollBar);
 
@@ -2156,7 +2240,7 @@ async function onePhone(){
   const s=S.session,link=s?.link;
   if(!s||U.barSending||(!link?.host&&!waitingToLink(s)))return;
   if(!confirm((link?'End sharing? Have everyone stop logging first. ':'')+'Allow this phone to edit weights and sets for everyone until Finish?'))return;
-  if(!link){s.onePhone=true;save();render();return}
+  if(!link){retirePending(s);s.onePhone=true;save();render();return}
   if(!link.closed&&!await barRequest({op:'close'})){
     if(!U.barOffline||!confirm('Connection unavailable. Only sets already visible on this phone will be kept. Check the sets with the crew and finish on this phone only?'))return;
     S.retireBar={key:link.key,url:S.settings.syncUrl};
@@ -2188,7 +2272,7 @@ function sendReps(s,rp,reps,correction){
 const hasControls=s=>!s.link||s.link.setControls;
 function skipButton(s,ex,pid){
   if(!hasControls(s)||!barCan(pid))return '';
-  const more=id=>(s.sets[id]?.[pid]?.length||0)<sessionEx(id).sets;
+  const more=id=>!s.omitted?.[id]&&(s.sets[id]?.[pid]?.length||0)<sessionEx(id).sets;
   if(!s.ex.some(more))return '';
   return `<button class="skipBtn" data-act="skipMenu" data-pid="${pid}" aria-label="Skip options for ${esc(P(pid).name)}">${more(ex.id)?'Skip…':'Done early?'}</button>`;
 }
@@ -2212,6 +2296,7 @@ function skipTurns({scope}){
     (s.link?.host?' This phone still needs to change exercises and finish for the crew.':'')))return;
   U.skip=null;U.sel=null;
   if(s.link)return barRequest({op:'skip',scope,exercise:s.cur,pid,index:j});
+  record(s,{op:'skip',scope,pid,index:scope==='workout'?undefined:j});
   for(const id of scope==='workout'?s.ex:[s.cur]){
     const a=((s.sets[id]??={})[pid]??=[]),end=scope==='set'?j+1:sessionEx(id).sets;
     const sw=swOf(s,id,pid),loads=(((s.loads??={})[id]??={})[pid]??=[]);
@@ -2225,8 +2310,71 @@ function clearSlot(s,pid,j){
   if(skipped&&!confirm(count>1?'Reopen these remaining sets for '+P(pid).name+'?':'Undo this skip for '+P(pid).name+'? Later sets move up one slot.'))return;
   U.reps=null;U.sel=null;
   if(s.link)return barRequest({op:'clear',exercise:s.cur,pid,index:j});
+  record(s,{op:skipped?'undo skip':'clear',pid,index:j});
   a.splice(j,count);swOf(s,s.cur,pid).splice(j,count);s.loads?.[s.cur]?.[pid]?.splice(j,count);
   if(!skipped)(s.lastBar??={})[s.cur]=null;
+  save();render();
+}
+
+// The host controls the lineup, while individual skips remain on each lifter’s card.
+const manageExercise=s=>s&&!waitingToLink(s)&&(!s.link||s.link.host&&s.link.tools&&!s.link.closed);
+function canSwap(s){
+  const limit=sessionEx(s.cur).sets;
+  return Object.values(s.sets[s.cur]||{}).every(a=>!a.length||a.length===limit&&a.every(n=>n===null));
+}
+function exerciseOptions(s){
+  const omitted=s.omitted?.[s.cur],many=s.present.length>1;
+  const options=S.exercises.filter(e=>!s.ex.includes(e.id)&&Number.isInteger(e.sets)&&e.sets>0)
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  return `<div class="ov" data-act="exerciseClose"><div class="sheet skipChoices" data-act="noop" role="dialog" aria-label="Exercise options">
+    <div class="tag">Today only${many?' · Whole crew':''}</div><div class="name">${esc(E(s.cur).name)}</div>
+    <div class="sm mut">Completed sets and the regular plan stay saved. ${many?'Use Skip beside a name to skip for just one lifter.':''}</div>
+    <button class="btn ghost" data-act="omitExercise">${omitted?'Restore exercise':'Skip exercise'+(many?' for everyone':'')}</button>
+    ${!omitted&&canSwap(s)&&options.length?`<label class="f" for="replacement">Replace with</label>
+      <select id="replacement"><option value="">Choose an exercise</option>${options.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</select>
+      <button class="btn" data-act="replaceExercise">Replace for today</button>`:
+      !omitted?'<div class="sm mut">Replace an exercise before entering its sets. Choose a move outside today’s lineup.</div>':''}
+    <button class="btn ghost" data-act="exerciseClose">Cancel</button>
+  </div></div>`;
+}
+function omitExercise(){
+  const s=S.session;
+  if(!manageExercise(s)||U.exercise!==s.cur)return;
+  const id=s.cur,skip=!s.omitted?.[id],start=s.ex.indexOf(id)+1;
+  if(skip&&s.present.length>1&&!confirm('Skip the remaining sets of '+E(id).name+' for everyone today?'))return;
+  const next=skip?s.ex.slice(start).concat(s.ex.slice(0,start-1)).find(key=>!s.omitted?.[key]&&
+    s.present.some(pid=>(s.sets[key]?.[pid]?.length||0)<sessionEx(key).sets)):null;
+  U.exercise=null;U.sel=null;
+  const change={op:'omit',exercise:id,next};
+  if(s.link)return barRequest(change);
+  record(s,change);
+  (s.omitted??={})[id]=skip;
+  if(next)s.cur=next;
+  save();render();
+}
+function replaceExercise(){
+  const s=S.session,to=$('#replacement').value,e=E(to);
+  if(!manageExercise(s)||U.exercise!==s.cur||!canSwap(s)||s.omitted?.[s.cur])return;
+  if(!e||s.ex.includes(to)||!Number.isInteger(e.sets)||e.sets<1)return alert('Choose an exercise outside today’s lineup.');
+  const id=s.cur,from=E(id),target=S.groups.find(g=>g.id===s.groupId)?.program.hybrid?.[to];
+  if(!confirm('Use '+e.name+' instead of '+from.name+(s.present.length>1?' for everyone':'')+' today?'))return;
+  const weights=s.present.map(pid=>{
+    const w=e.nw?0:s.hybrid?own(pid,to)||+s.presets[to]||0:wOf(pid,to);
+    return s.deload&&w?Math.max(e.pl?e.bar:0,Math.round(w*s.k*Q)/Q):w;
+  });
+  U.exercise=null;U.sel=null;
+  const change={op:'swap',exercise:id,to,weights};
+  if(s.link)return barRequest(change);
+  record(s,change);
+  if(target)s.hybrid[to]={...target};
+  if(s.deload)s.reduced[to]=Object.fromEntries(s.present.map((pid,i)=>[pid,weights[i]]));
+  (s.original??={})[to]=s.original?.[id]||id;
+  const limit=sessionEx(id).sets,n=sessionEx(to).sets;
+  s.sets[to]={};(s.sw??={})[to]={};(s.loads??={})[to]={};
+  for(const pid of s.present)if(s.sets[id]?.[pid]?.length===limit){
+    for(const map of [s.sets,s.sw,s.loads])map[to][pid]=Array(n).fill(null);
+  }
+  s.ex=s.ex.map(key=>key===id?to:key);s.cur=to;
   save();render();
 }
 
@@ -2245,7 +2393,7 @@ function vSession(){
   const hasSkips=rows.some(r=>sets[r.pid]?.includes(null));
   const any=rows.some(r=>sets[r.pid]?.some(n=>n!==null));
   const chips=s.ex.map(id=>{const e=sessionEx(id),st=s.sets[id]||{},done=s.present.every(p=>(st[p]||[]).length>=e.sets);
-    return `<button class="chip ${id===ex.id?'on':''} ${done?'done':''}" data-act="exSel" data-id="${id}">${esc(e.name)}</button>`}).join('');
+    return `<button class="chip ${id===ex.id?'on':''} ${done?'done':''}" data-act="exSel" data-id="${id}">${esc(e.name)}${s.omitted?.[id]?' · skipped':''}</button>`}).join('');
   // When the exercise has an animation, the bar picture is drawn with it instead of inside the lifter's card.
   const withDemo=!!animKey(ex);let hero,barPic='';
   if(hi<0)hero=`<div class="hero"><div class="tag">Done</div><div class="name">No sets remaining for ${esc(ex.name)}</div><div class="mut sm" style="margin-top:6px">Pick the next exercise above, or finish the workout below.</div></div>`;
@@ -2295,8 +2443,9 @@ function vSession(){
   ${s.note?`<div class="sm mut" style="margin:-6px 2px 12px">${esc(s.note)}</div>`:''}
   ${s.hybrid?`<div class="sm" style="margin-bottom:12px">${s.deload?'Deload · Weight edits last for this session only.':!ex.nw&&s.hybrid[ex.id]&&increment(ex)>0?`All ${ex.sets} sets at ${Math.max(ex.reps,ex.top||0)}+ reps with the prescribed weight earn +${fmt(increment(ex))} ${unit()} next time.`:'No automatic increase for this exercise.'}</div>`:''}
   <div class="chips scroll">${chips}</div>
-  ${sessionDemo(ex,rows,hi,sets,barPic)}
-  ${hero}
+  ${manageExercise(s)?`<button class="btn ghost exerciseBtn" data-act="exerciseOptions">${s.omitted?.[ex.id]?'Restore exercise…':'Skip or replace exercise…'}</button>`:''}
+  ${s.original?.[ex.id]&&s.original[ex.id]!==ex.id?`<p class="sm">Today in place of ${esc(E(s.original[ex.id])?.name)}</p>`:''}
+  ${s.omitted?.[ex.id]?`<div class="hero">${esc(ex.name)} skipped today. Completed sets stay saved.</div>`:sessionDemo(ex,rows,hi,sets,barPic)+hero}
   <h2>${ex.nw?'Rotation':'Rotation, heaviest first'}</h2>${list}${tp}
   <p class="mut sm" style="text-align:center">${s.link?'Tap your next circle to enter reps. The host switches exercises and finishes for everyone.':'Tap a circle to log the planned reps. Tap again to enter the actual reps. Tap a weight to change it.'}</p>`;
 }
@@ -2311,7 +2460,8 @@ function bubbles(r,ex,sets){
   return h;
 }
 V.people=()=>`<h1>Crew</h1>
-  ${S.people.map((p,i)=>`<div class="card"><div class="row" data-act="openP" data-id="${p.id}"><div class="grow b" style="font-size:18px;overflow-wrap:anywhere">${esc(p.name)}</div>${phoneBadge(p.id)}<span class="mut">${U.open===p.id?'▾':'▸'}</span></div>
+  ${grp()?.girls?`<p class="sm">${esc(grp().name)} · ${gPeople().length} on this roster. Manage membership in Plan → Setup.</p>`:''}
+  ${S.people.map((p,i)=>grp()?.girls&&!grp().people.includes(p.id)?'':`<div class="card"><div class="row" data-act="openP" data-id="${p.id}"><div class="grow b" style="font-size:18px;overflow-wrap:anywhere">${esc(p.name)}</div>${phoneBadge(p.id)}<span class="mut">${U.open===p.id?'▾':'▸'}</span></div>
     ${U.open===p.id?`<div style="margin-top:12px"><label class="f">Name</label><input data-bind="people.${i}.name" value="${esc(p.name)}">
       <label class="f" style="margin-top:12px" for="memberModel">Exercise model</label>
       <select id="memberModel" data-bind="people.${i}.model"><option value="male">Male</option><option value="female" ${p.model==='female'?'selected':''}>Female</option></select>
@@ -2496,7 +2646,8 @@ function hybridCard(){
   </div>`;
 }
 const setupView=()=>`${hybridCard()}${groupsView()}<h2>Workouts</h2>
-  ${S.workouts.map((w,i)=>`<div class="card"><div class="row"><input data-bind="workouts.${i}.name" value="${esc(w.name)}"><button class="x" data-act="delW" data-id="${w.id}">×</button></div>
+  ${grp()?.girls&&!grp().workouts.length?'<p class="sm">No workouts yet. Add one here for this group.</p>':''}
+  ${S.workouts.map((w,i)=>grp()?.girls&&!grp().workouts.includes(w.id)?'':`<div class="card"><div class="row"><input data-bind="workouts.${i}.name" value="${esc(w.name)}"><button class="x" data-act="delW" data-id="${w.id}">×</button></div>
     <label class="f" style="margin-top:10px">Recurring day for all groups using this workout</label>
     <select aria-label="Recurring day" data-plan="weekday" data-id="${w.id}"><option value="">From workout name</option><option value="-1" ${w.weekday===-1?'selected':''}>Unscheduled</option>
     ${weekdays.map((day,n)=>`<option value="${n}" ${w.weekday===n?'selected':''}>${day}</option>`).join('')}</select>
@@ -2525,9 +2676,12 @@ const setupView=()=>`${hybridCard()}${groupsView()}<h2>Workouts</h2>
   <p class="mut sm">Turn Plate math off for cables, dumbbells and pin-loaded machines; the app then tracks weight and reps only. For a plate-loaded machine, turn it on and set Bar to the machine's empty weight (0 works). Turn No weight on for bodyweight exercises; the app then tracks reps only.</p>`;
 function groupsView(){
   const G=S.groups||[];
-  return `<h2>Groups</h2>${G.map((g,i)=>{const used=S.exercises.filter(e=>!e.nw&&S.workouts.some(w=>g.workouts.includes(w.id)&&w.ex.includes(e.id)));
+  return `<h2>Groups</h2>
+    ${!girlsGroup()?`<button class="btn ghost" style="margin-bottom:10px" data-act="girls" ${S.session?'disabled':''}>Add Girls group</button>`:''}
+    ${G.map((g,i)=>{const used=S.exercises.filter(e=>!e.nw&&S.workouts.some(w=>g.workouts.includes(w.id)&&w.ex.includes(e.id)));
     return `<div class="card"><div class="row" data-act="openG" data-id="${g.id}"><div class="grow b" style="font-size:18px">${esc(g.name)}</div><span class="mut sm">${g.people.length} ${g.people.length===1?'person':'people'} · ${g.program.weeks.length} ${g.program.weeks.length===1?'week':'weeks'}</span><span class="mut">${U.openG===g.id?'▾':'▸'}</span></div>
     ${U.openG===g.id?`<div style="margin-top:12px"><label class="f">Group name</label><input data-bind="groups.${i}.name" value="${esc(g.name)}">
+      ${g.girls?`<p class="phoneNote">${S.phoneLifter?'Switch to a shared phone in Settings to manage the roster.':'Select existing members below or add new members under Crew with Girls selected.'} Use Add workout below for a new routine. Selecting an existing workout shares that template.</p>`:''}
       <h2 style="margin-left:0">People</h2><div class="chips">${S.people.map(p=>`<button class="chip ${g.people.includes(p.id)?'on':''}" data-act="togGP" data-g="${g.id}" data-id="${p.id}">${esc(p.name)}</button>`).join('')||'<span class="mut sm">Add people under Crew first.</span>'}</div>
       <h2 style="margin-left:0">Workouts</h2><div class="chips">${S.workouts.map(w=>`<button class="chip ${g.workouts.includes(w.id)?'on':''}" data-act="togGW" data-g="${g.id}" data-id="${w.id}">${esc(w.name)}</button>`).join('')}</div>
       ${g.program.hybrid?'<p class="sm mut">Select this group at the top of Plan to edit Hybrid PPL dates, deloads and targets.</p>':`<h2 style="margin-left:0">Program weeks</h2>
@@ -2543,13 +2697,67 @@ function groupsView(){
   <button class="btn ghost" data-act="addG">Add group</button>
   ${G.length?'':'<p class="mut sm">Groups let different sets of people follow different workouts and weeks. The first group you add starts with everyone and the current plan.</p>'}`;
 }
+function compareCrew(remote){
+  if(!remote?.people?.length)return ['The connected sheet has no crew. Check the address in Settings.'];
+  const local=cfg(),diff=[];
+  for(const key of ['people','groups','exercises','workouts','settings','program','schedule']){
+    if(JSON.stringify(local[key])!==JSON.stringify(remote[key]))diff.push('Different '+key);
+  }
+  for(const key of ['weights','orm']){
+    for(const pid of new Set([...Object.keys(local[key]||{}),...Object.keys(remote[key]||{})])){
+      const a=local[key]?.[pid]||{},b=remote[key]?.[pid]||{};
+      for(const id of new Set([...Object.keys(a),...Object.keys(b)])){
+        if(a[id]===b[id])continue;
+        diff.push(`${P(pid)?.name||'Lifter'} · ${E(id)?.name||'Exercise'}${key==='orm'?' max':''} · phone ${a[id]??'—'} / crew ${b[id]??'—'}`);
+      }
+    }
+  }
+  return diff;
+}
+function beforeFirstSet(s){
+  return s?.hybrid&&!s.link&&!s.entries?.some(e=>e.action!=='weight')&&
+    !Object.values(s.sets).some(st=>Object.values(st).some(a=>a.length));
+}
+const untouched=s=>beforeFirstSet(s)&&!s.entries?.length;
+function retirePending(s){
+  if(!s.pendingHost)return;
+  S.retireBar={url:S.settings.syncUrl,key:s.pendingHost};
+  delete s.pendingHost;
+}
+function weightReview(remote){
+  if(!S.cfgBase||!remote?.people?.length)return null;
+  const overlaps=[],local=cfg();
+  const merged=mergeWeights(JSON.parse(S.cfgBase),local,remote,overlaps);
+  return merged&&overlaps.length?{merged,overlaps,snapshot:JSON.stringify(local)}:null;
+}
+function reviewCard(review){
+  return `<div class="card"><b>Two versions of your crew data</b>
+    <p class="sm">Choose each disputed weight. Changes made on just one phone will be kept automatically.</p>
+    ${review.overlaps.map(({pid,id,key,left,right},i)=>`<label class="f" for="resolve-${i}">${esc(P(pid)?.name)} · ${esc(E(id)?.name)}${key==='orm'?' · max':''} (${unit()})</label>
+      <select id="resolve-${i}" style="margin-bottom:10px">
+        <option value="">Choose a value</option>
+        <option value="sheet">Crew · ${esc(right??'blank')}</option>
+        ${myEntry(pid)?`<option value="phone">This phone · ${esc(left??'blank')}</option>`:''}
+      </select>`).join('')}
+    <button class="btn" data-act="resolveWeights">Save selected weights</button></div>`;
+}
 function conflictCard(){
   if(U.conflict==null)return '';
+  if(!S.session&&U.review)return reviewCard(U.review);
   return `<div class="card"><b>Two versions of your crew data</b>
     <p>This device and the crew have different members, plans or weights. Choosing a version replaces the other copy. Workout logs stay separate.</p>
-    ${S.session?'Finish your workout before choosing.':`<button class="btn ghost" data-act="resolve" data-source="sheet">Use the crew’s version</button>
+    ${U.diffs?.length?`<details class="checkDetails"><summary>Compare changes (${U.diffs.length})</summary>${U.diffs.map(d=>`<p class="sm">${esc(d)}</p>`).join('')}</details>`:''}
+    ${S.session?untouched(S.session)?'<button class="btn ghost" data-act="backToSetup">Back to Today to review</button>':'Finish your workout before choosing.':`<button class="btn ghost" data-act="resolve" data-source="sheet">Use the crew’s version</button>
     ${S.phoneLifter?'<p class="phoneNote">Switch to a shared phone in Settings to replace the crew’s copy.</p>':S.people.length?'<button class="btn ghost" style="margin-top:8px" data-act="resolve" data-source="phone">Use this device’s version for everyone</button>':''}`}
   </div>`;
+}
+const oldWeekNotice='Saved to Log. Update the Apps Script deployment to fill the weekly tabs.';
+function connectionNote(){
+  if(!S.settings.syncUrl||!U.service)return '';
+  const ending=S.settings.syncUrl.match(/([a-zA-Z0-9_-]{6})\/exec(?:[?#]|$)/)?.[1];
+  const name=ending?'Web app ending '+ending+' · ':'';
+  if(!U.service.tools)return `<p class="sm notice">${name}Check that all phones use the same web app. Update its existing Apps Script deployment for the latest linking, weekly retry and entry tracking features.</p>`;
+  return `<p class="sm mut">${name}Linking, weekly retry and entry tracking available.</p>`;
 }
 function syncCard(){
   const enabled=!!S.settings.syncUrl,n=S.queue.length;
@@ -2558,16 +2766,38 @@ function syncCard(){
   return `<div class="card"><div class="row"><div class="grow sm" role="status"><b>${status}</b>
     ${enabled&&U.sync?`<div class="mut" style="margin-top:4px">${esc(U.sync)}</div>`:''}</div>
     ${enabled?'<button class="btn sm ghost" data-act="sync">Sync now</button>':''}</div>
-    ${S.weekNotice?`<div class="sm" role="status" style="margin-top:10px">${esc(S.weekNotice)} <button class="btn sm ghost" data-act="dismissWeek">Dismiss</button></div>`:''}</div>`;
+    ${connectionNote()}
+    ${S.entryQueue?.length?`<p class="sm">${S.entryQueue.length} entry details saved here, waiting to sync.</p>`:''}
+    ${S.weekNotice?`<div class="sm notice" role="status">${S.weekNotice===oldWeekNotice&&U.service?.tools?'An earlier upload reached Log without confirming the weekly tab. In Log, choose the workout and tap Retry weekly tab.':esc(S.weekNotice)} <button class="btn sm ghost" data-act="dismissWeek">Dismiss</button></div>`:''}
+    ${U.repairMessage?`<p role="status" class="sm">${esc(U.repairMessage)}</p>`:''}</div>`;
+}
+async function retryWeek({id}){
+  const h=S.history.find(h=>h.id===id),url=S.settings.syncUrl;
+  if(busy)await syncing;
+  if(url!==S.settings.syncUrl||!url||S.session||U.repairing||!U.service?.tools||!h?.rows?.length||!h.rows.every(r=>r.hybrid))return;
+  if(S.queue.some(r=>r.hybrid?.session===id))return alert('Sync the pending Log entries first.');
+  if(!confirm('Retry the weekly cells for '+h.name+' on '+h.date+'? Existing manual results and the Log will stay intact.'))return;
+  U.repairing=true;U.repairMessage='Checking the saved Log…';render();
+  try{
+    const reply=await call({action:'repairWeeks',rows:h.rows});
+    if(url!==S.settings.syncUrl||!S.history.includes(h))return;
+    if(!reply.weeks)throw Error('Update the existing Apps Script deployment first.');
+    U.repairMessage=reply.weekNotice||'Weekly tab checked for '+h.date+'. Matching results are up to date.';
+    if(!reply.weekNotice&&S.weekNotice===oldWeekNotice&&(!S.missedWeek||S.missedWeek===h.id)){delete S.weekNotice;delete S.missedWeek}
+    save();
+  }catch(e){U.repairMessage='Could not retry. '+e.message}
+  finally{U.repairing=false;render();window.scrollTo(0,0)}
 }
 V.history=()=>`<h1>Log</h1>
   ${syncCard()}
   ${S.history.length?`<div class="grid" style="margin-bottom:10px"><button class="btn ghost" data-act="csv">Export CSV</button><button class="btn ghost" data-act="share" data-id="${S.history[0].id}">Share latest</button></div>`:'<div class="card empty">Finished workouts show up here.</div>'}
   ${S.history.map(h=>{const by={};h.rows.forEach(r=>(by[r.exercise]=by[r.exercise]||[]).push(r));
     return `<div class="card"><div class="row"><div class="grow"><span class="b">${esc(h.name)}</span> <span class="mut sm">${h.date}</span></div><button class="btn sm ghost" data-act="share" data-id="${h.id}">Share</button><button class="x" data-act="delH" data-id="${h.id}">×</button></div>
+    ${!S.session&&U.service?.tools&&h.rows.some(r=>r.hybrid)?`<button class="btn sm ghost" data-act="retryWeek" data-id="${esc(h.id)}" ${U.repairing?'disabled':''}>Retry weekly tab</button>`:''}
     ${Object.keys(by).map(k=>`<div style="margin-top:10px"><div class="tag">${esc(k)}</div>${by[k].map(r=>`<div class="row sm"><span class="grow">${esc(r.person)}</span><span class="mut">${r.weight?fmt(r.weight)+' '+r.unit:'no weight'}</span><span class="b" style="min-width:90px;text-align:right">${r.sets.join(' · ')}</span></div>`).join('')}</div>`).join('')}</div>`}).join('')}`;
 V.settings=()=>`<h1>Settings</h1>
   ${phoneCard()}
+  <div class="row"><div class="sm grow mut">Phone ID · ${esc(phoneID())}<br>LiftCrew v${APP_VERSION}</div><button class="btn sm ghost" data-act="report">Report a bug</button></div>
   <h2>Units</h2><div class="chips">${['lb','kg'].map(u=>`<button class="chip ${unit()===u?'on':''}" data-act="unit" data-u="${u}">${u}</button>`).join('')}</div>
   <h2>Plates you have</h2><div class="card">
     <div class="row sm mut"><span class="grow">Plate weight (${unit()})</span><span class="grow">How many in total</span><span style="width:36px"></span></div>
@@ -2637,11 +2867,70 @@ function slidePlates(old,bar){
   }
   requestAnimationFrame(frame);
 }
+function numberPad(field){
+  return `<div class="numberPad" role="group" aria-label="Weight keypad">${['1','2','3','4','5','6','7','8','9','.','0','back'].map(n=>
+    `<button data-act="digit" data-input="${field}" data-key="${n}" aria-label="${n==='back'?'Backspace':n}">${n==='back'?'⌫':n}</button>`).join('')}</div>`;
+}
+function digit({input,key}){
+  if(!['wIn','setWeight'].includes(input)||!/^([0-9.]|back)$/.test(key))return;
+  const field=$('#'+input);
+  if(!field)return;
+  let text=field.value.replace(',','.');
+  if(key==='back')text=text.slice(0,-1);
+  else{
+    if(!field.dataset.typed)text='';
+    if(key==='.'&&text.includes('.'))return;
+    text+=(key==='.'&&!text?'0.':key);
+  }
+  field.dataset.typed='1';field.value=text;
+}
+document.addEventListener('input',e=>{
+  if(['wIn','setWeight'].includes(e.target.id))e.target.dataset.typed='1';
+  if(e.target.id==='barJoin')U.joinCode=e.target.value;
+});
+function screenDetails(){
+  const s=S.session;
+  const mode=s?.link?(s.link.host?'Linked host':'Linked guest'):s?.onePhone?'One phone':s?'Workout':'Idle';
+  return ['LiftCrew v'+APP_VERSION+' · '+new Date().toISOString(),
+    'Screen: '+LABEL[S.tab]+(S.tab==='workouts'?' / '+(U.plan||'calendar'):''),
+    'Display: '+window.innerWidth+' × '+window.innerHeight+' · '+(navigator.onLine===false?'offline':'online'),
+    'Phone: '+phoneID()+' · '+mode,
+    s?'Week: '+(s.week||'—')+' · Exercise: '+(E(s.cur)?.name||'—')+' · Lifters: '+s.present.length:'',
+    'Sync: '+(U.conflict!=null?'setup conflict':U.service?.tools?'current script':U.service?'earlier script':'unconfirmed'),
+    'Log rows waiting: '+S.queue.length+' · Weekly notice: '+(S.weekNotice?'yes':'no'),
+    s?.link?'Link: '+(U.barOffline?'paused':'connected')+' · Revision '+s.link.revision:U.linkIssue?'Link failed':''
+  ].filter(Boolean).join('\n');
+}
+function reportSheet(){
+  return `<div class="ov"><div class="sheet reportBody" data-act="noop" role="dialog" aria-label="Report a bug">
+    <div class="tag">LiftCrew · ${LABEL[S.tab]}</div>
+    <div class="name">Report a bug</div>
+    <label for="recipients">Send to</label>
+    <input id="recipients" type="email" multiple autocomplete="off" autocapitalize="none" value="${esc(S.reportTo||'')}" placeholder="Email addresses, separated by commas">
+    <button class="btn sm ghost" data-act="saveRecipients">Save addresses on this phone</button>
+    <label for="feedback">What happened?</label>
+    <textarea id="feedback" rows="4" maxlength="600" placeholder="Tell us what you tapped and what you expected. Leave out codes and private links."></textarea>
+    <details open><summary>Screen details included in the email</summary><pre>${esc(U.report)}</pre></details>
+    <div class="sm mut">Review the draft and attach a screenshot if useful. Only your email app can send it.</div>
+    <button class="btn" data-act="draftReport">Open email draft</button>
+    <div class="grid"><button class="btn ghost" data-act="copyReport">Copy report</button><button class="btn ghost" data-act="closeReport">Close</button></div>
+    <div class="sm" role="status" id="reportState"></div>
+  </div></div>`;
+}
+function reportBody(){return $('#feedback').value.trim()+'\n\n'+U.report}
+function reportURL(){
+  const addresses=$('#recipients').value.split(/[,;]+/).map(x=>x.trim()).filter(Boolean);
+  if(!addresses.length||!addresses.every(x=>/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(x))){
+    $('#reportState').textContent='Enter valid email addresses separated by commas.';return;
+  }
+  S.reportTo=addresses.join(', ');save();
+  return 'mailto:'+addresses.join(',')+'?subject='+encodeURIComponent('LiftCrew feedback — '+LABEL[S.tab])+'&body='+encodeURIComponent(reportBody());
+}
 function render(){
   if(!V[S.tab])S.tab='today';
   const oldStage=$('.demoStage'),time=oldStage?.querySelector?.('svg')?.getCurrentTime?.();
   const oldBar=$('svg.bar');
-  $('#app').innerHTML=conflictCard()+V[S.tab]();
+  $('#app').innerHTML=conflictCard()+V[S.tab]()+'<button class="reportButton" data-act="report">Report a bug</button>';
   if(S.phoneLifter){
     for(const field of document.querySelectorAll('#app [data-bind]')){
       if(!canEditField(field.dataset.bind))field.disabled=true;
@@ -2662,22 +2951,26 @@ function render(){
   $('#nav').innerHTML=Object.keys(LABEL).map(t=>`<button class="${S.tab===t?'on':''}" data-act="tab" data-t="${t}"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${LABEL[t]}</button>`).join('');
   motionPlayer.mount(stage,stage?.dataset?.move,demoPlaying());
   const sh=U.sheet;
-  if(U.skip)$('#ov').innerHTML=skipChoices(S.session,U.skip);
+  if(U.report)$('#ov').innerHTML=reportSheet();
+  else if(U.exercise)$('#ov').innerHTML=exerciseOptions(S.session);
+  else if(U.skip)$('#ov').innerHTML=skipChoices(S.session,U.skip);
   else if(sh){const p=P(sh.pid),e=E(sh.exId),st=unit()==='kg'?[5,2.5]:[10,5];
-    $('#ov').innerHTML=`<div class="ov" data-act="wClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)}</div><div class="name">${esc(p.name)}</div>
+    $('#ov').innerHTML=`<div class="ov" data-act="wClose"><div class="sheet weightBox" data-act="noop"><div class="tag">${esc(e.name)}</div><div class="row"><div class="name grow">${esc(p.name)}</div><button class="btn sm ghost" data-act="wClose">Cancel</button></div>
       ${suggest(e,sh.pid,S.session)?`<div class="row" style="margin-top:8px"><div class="grow sm mut">Suggested ${fmt(suggest(e,sh.pid,S.session))} ${unit()}, from an estimated 1-rep max of ${fmt(ormOf(sh.pid,e.id))} ${unit()}</div><button class="btn sm ghost" data-act="wSug">Use it</button></div>`:''}
       ${progressText(e,sh.pid)}
       <p class="editNote">Changes the working weight for upcoming sets. Completed sets stay as logged.</p>
       <div class="adj"><button data-act="wAdj" data-d="${-st[0]}">−${st[0]}</button><button data-act="wAdj" data-d="${-st[1]}">−${st[1]}</button><button data-act="wAdj" data-d="${st[1]}">+${st[1]}</button><button data-act="wAdj" data-d="${st[0]}">+${st[0]}</button></div>
-      <input id="wIn" inputmode="decimal" value="${sh.val||''}" placeholder="Weight in ${unit()}" style="font-size:28px;font-weight:800;text-align:center;padding:14px">
-      <div style="height:12px"></div><button class="btn" data-act="wDone">Save weight</button></div></div>`;
+      <label class="f" for="wIn">Working weight (${unit()}) · Type a new weight or adjust above</label>
+      <input id="wIn" class="weightValue" inputmode="decimal" value="${esc(sh.val||'')}" placeholder="Weight in ${unit()}">
+      ${numberPad('wIn')}<button class="btn" data-act="wDone">Save weight</button></div></div>`;
   }else if(U.reps){const rp=U.reps,p=P(rp.pid),e=sessionEx(S.session.cur);
     const editWeight=!rp.newSet&&!e.nw&&hasControls(S.session);
     $('#ov').innerHTML=`<div class="ov" data-act="rClose"><div class="sheet" data-act="noop"><div class="tag">${esc(e.name)} · set ${rp.j+1} · target ${rng(e)}</div><div class="name">${esc(p.name)}</div>
       ${progressText(e,rp.pid)}
       ${editWeight?`<p class="editNote">Changes apply to this set only.</p>
         <label class="f" for="setWeight">Weight used (${unit()})</label>
-        <input id="setWeight" inputmode="decimal" value="${esc(rp.weight??S.session.sw?.[e.id]?.[rp.pid]?.[rp.j]??actualW(e,rp.pid))}">`:''}
+        <input id="setWeight" class="weightValue" inputmode="decimal" value="${esc(rp.weight??S.session.sw?.[e.id]?.[rp.pid]?.[rp.j]??actualW(e,rp.pid))}">
+        <details><summary class="sm" style="padding:10px 0">Number pad</summary>${numberPad('setWeight')}</details>`:''}
       <label class="f" for="rIn" style="margin-top:12px">Reps completed</label>
       <div class="row" style="margin:14px 0"><button class="btn ghost" style="width:72px;font-size:26px" data-act="rAdj" data-d="-1">−</button>
       <input id="rIn" inputmode="numeric" value="${rp.val}" style="font-size:34px;font-weight:800;text-align:center;padding:10px">
@@ -2688,6 +2981,15 @@ function render(){
 
 /* ---------- actions ---------- */
 const A={
+  digit,
+  report(){U.report=screenDetails();$('#ov').innerHTML=reportSheet()},
+  saveRecipients(){if(reportURL())$('#reportState').textContent='Saved on this phone. You can close this form.'},
+  closeReport(){U.report=null;render()},
+  draftReport(){const url=reportURL();if(url)location.href=url},
+  async copyReport(){
+    try{await navigator.clipboard.writeText(reportBody());$('#reportState').textContent='Report copied.'}
+    catch{$('#reportState').textContent='Select and copy the screen details above.'}
+  },
   noop(){},
   thisPhone(){A.tab({t:'settings',choosePhone:true})},
   phoneOptions(){U.choosePhone=!U.choosePhone;render()},
@@ -2700,6 +3002,7 @@ const A={
   },
   hybrid:installHybrid,
   startBar(){return openBar(false)},
+  refreshBar:pollBar,
   joinBar(){return openBar(true)},
   codes(){U.codes=!U.codes;render()},
   soloBar:onePhone,
@@ -2790,6 +3093,9 @@ const A={
     if(S.session.link)return S.session.link.host&&barRequest({op:'select',exercise:d.id});
     S.session.cur=d.id;U.sel=null;save();render()},
   sel(d){if(S.session.link)return;U.sel=U.sel===d.pid?null:d.pid;render()},
+  exerciseOptions(){if(manageExercise(S.session)){U.exercise=S.session.cur;render()}},
+  exerciseClose(){U.exercise=null;render()},
+  omitExercise,replaceExercise,
   skipMenu({pid}){
     const s=S.session;
     if(!barCan(pid)||!hasControls(s))return;
@@ -2804,7 +3110,9 @@ const A={
     if(s.link)return linkedSet(s,ex,d.pid,j);
     if(j===a.length){
       if(s.hybrid&&ex.pl&&!ex.nw&&!activeWeight(d.pid,ex.id))return alert('Enter a working weight first.');
-      const w=rememberLoad(s,ex,d.pid,j);a.push(tapReps(ex));swOf(s,ex.id,d.pid)[j]=w;U.sel=null;
+      const w=rememberLoad(s,ex,d.pid,j);
+      record(s,{op:'reps',pid:d.pid,index:j,actual:w,reps:tapReps(ex)});
+      a.push(tapReps(ex));swOf(s,ex.id,d.pid)[j]=w;U.sel=null;
       note(s,ex.id,d.pid,learn(ex,d.pid,w,a[j],s,isOv(s,ex.id,d.pid)))}
     else U.reps={pid:d.pid,j,val:a[j]};
     save();render()},
@@ -2821,6 +3129,7 @@ const A={
       if(w!==(sw[rp.j]??actualW(ex,rp.pid)))correction=w;
     }
     if(s.link)return sendReps(s,rp,r,correction);
+    record(s,{op:'correct',pid:rp.pid,index:rp.j,actual:correction??sw[rp.j],reps:r});
     if(correction!=null){
       sw[rp.j]=correction;
       const load=s.loads?.[ex.id]?.[rp.pid]?.[rp.j];
@@ -2865,12 +3174,18 @@ const A={
           if(!g||g.weight!==w){g={id:s.id+'-'+id+'-'+r.pid+(n?'-'+(n+1):''),date:s.date,workout:s.name,person:r.name,exercise:ex.name,weight:w,unit:unit(),sets:[],pid:r.pid,exerciseId:id};n++;rows.push(g)}
           if(gaps)(g.slots??=[]).push(j);
           g.sets.push(reps)})}}
-    if(s.hybrid&&s.week&&s.day)for(const r of rows)r.hybrid={week:s.week,day:s.day,session:s.id};
+    for(const r of rows){
+      const original=s.original?.[r.exerciseId];
+      if(original&&original!==r.exerciseId)r.plannedExercise=E(original)?.name;
+      if(s.hybrid&&s.week&&s.day)r.hybrid={week:s.week,day:s.day,session:s.id};
+    }
     const summary=increases.map(({pid,id,next})=>P(pid).name+' · '+E(id).name+' → '+fmt(next)+' '+unit());
     if(!confirm(rows.length?'Finish and save this workout?'+(summary.length?'\n\nNext time\n'+summary.join('\n'):''):'Nothing is logged. End this workout?'))return;
     if(s.link&&!s.link.closed&&!await barRequest({op:'close'}))return;
+    retirePending(s);
     const manual=s.link&&releaseWeights(s);
     for(const {pid,id,next} of increases)(S.weights[pid]??={})[id]=next;
+    if(s.entries?.length)(S.entryQueue??=[]).push(...s.entries);
     if(rows.length){S.history.unshift({id:s.id,date:s.date,savedAt:Date.now(),name:s.name,rows});S.queue.push(...rows);S.tab='history'}
     S.session=null;U.sel=null;save(manual||increases.length>0);render();return sync()},
   addP(){if(S.phoneLifter)return;
@@ -2892,6 +3207,7 @@ const A={
   pickG(d){S.group=d.id;U.startMonth=null;U.present=null;U.workout=null;U.week=null;U.previewWeek=null;save();render()},
   openG(d){U.openG=U.openG===d.id?null:d.id;render()},
   addG(){U.openG=addGroup().id;save(1);render()},
+  girls:addGirls,
   delG(d){if(!confirm('Delete this group? People, workouts and logs are kept.'))return;S.groups=S.groups.filter(g=>g.id!==d.g);if(S.group===d.g)S.group=null;save(1);render()},
   togGP(d){if(!myEntry(d.id))return;
     const g=S.groups.find(x=>x.id===d.g),i=g.people.indexOf(d.id);i<0?g.people.push(d.id):g.people.splice(i,1);U.present=null;save(1);render()},
@@ -2903,7 +3219,28 @@ const A={
   unit(d){if(d.u===unit())return;if(!confirm('Switch to '+d.u+'? The plate list and bar weights reset to standard '+d.u+' sizes. Saved lifting weights keep their numbers.'))return;
     S.settings.unit=d.u;S.settings.plates=PLATES[d.u].map(p=>p.slice());S.exercises.forEach(e=>{if(e.pl&&e.bar>0)e.bar=BAR[d.u]});save(1);render()},
   sync(){sync(true)},
-  dismissWeek(){delete S.weekNotice;save();render()},
+  dismissWeek(){delete S.weekNotice;delete S.missedWeek;save();render()},
+  retryWeek,
+  backToSetup(){
+    if(!untouched(S.session)||!confirm('Return to Today and sync before linking? No sets have been entered.'))return;
+    retirePending(S.session);
+    S.session=null;S.tab='today';U.sel=null;U.workout=null;U.linkIssue='';save();render();return sync(true);
+  },
+  resolveWeights(){
+    const review=U.review;
+    if(!review||S.session||busy||U.conflict==null)return;
+    if(review.snapshot!==JSON.stringify(cfg()))return sync(true);
+    const merged=JSON.parse(JSON.stringify(review.merged));
+    for(const [i,{key,pid,id,left,right}] of review.overlaps.entries()){
+      const source=$('#resolve-'+i).value;
+      if(source!=='sheet'&&!(source==='phone'&&myEntry(pid)))return alert('Choose each weight first.');
+      const value=source==='phone'?left:right;
+      if(value===undefined)delete merged[key][pid]?.[id];
+      else (merged[key][pid]??={})[id]=value;
+    }
+    if(confirm('Save these choices and keep the other weight edits from both phones?'))
+      return sync(true,{phone:true,ts:U.conflict,merged});
+  },
   resolve(d){
     if(busy||S.session||U.conflict==null)return;
     const phone=d.source==='phone';
@@ -2925,6 +3262,7 @@ const A={
   reset(){if(!confirm('Erase all names, weights, workouts and the log on this phone?'))return;localStorage.removeItem(KEY);S=defaults();U.conflict=null;useDefaultSheet();save();render();sync()}
 };
 function setW(pid,exId,w){
+  if(S.session)record(S.session,{op:'weight',pid,exercise:exId,weight:w});
   if(S.session?.reduced){S.session.reduced[exId][pid]=w;save();return}
   (S.weights[pid]||(S.weights[pid]={}))[exId]=w;save(1);
 }
@@ -2976,7 +3314,12 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset)return;
   if('num' in t.dataset){v=Math.max(0,parseFloat(v)||0);if('int' in t.dataset)v=Math.round(v)}
   if(t.id==='deloadPct'){v=Math.min(100,v);t.value=v}
   const k=t.dataset.bind.split('.');let o=S;for(let i=0;i<k.length-1;i++)o=o[k[i]]||(o[k[i]]={});o[k[k.length-1]]=v;
-  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.conflict=null;U.sync='';save();sync(true)}else save(1);
+  if(k[0]==='weights'||k[0]==='orm'||k[0]==='groups'&&k[2]==='presets'){
+    const setup={name:k[0]==='groups'?S.groups[k[1]].name:'Crew',date:today(),sets:{}};
+    const op=k[0]==='weights'?'working weight':k[0]==='orm'?'one-rep max':'preset';
+    (S.entryQueue??=[]).push(workoutEntry(setup,{op,pid:k[0]==='groups'?null:k[1],exercise:k[k.length-1],weight:v===''?'':+v}));
+  }
+  if('url' in t.dataset){S.needInit=!!v;S.cfgDirty=false;S.cfgTs=0;delete S.cfgBase;U.service=null;U.conflict=null;U.sync='';save();sync(true)}else save(1);
   if('redraw' in t.dataset)render();
   else if(gProgram()?.hybrid&&$('#hybridPreview'))$('#hybridPreview').innerHTML=hybridPreview()});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP')$('[data-act="addP"]')?.click()});
@@ -2985,7 +3328,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='newP'
 const cfg=()=>({settings:{unit:S.settings.unit,plates:S.settings.plates,week:S.settings.week||1},program:S.program||null,people:S.people,exercises:S.exercises,workouts:S.workouts,weights:S.weights,orm:S.orm||{},...(S.groups&&S.groups.length?{groups:S.groups}:{}),...(S.schedule?{schedule:S.schedule}:{})});
 function applyCfg(c){if(!c||!c.people)return;S.settings.unit=c.settings.unit;S.settings.plates=c.settings.plates;S.settings.week=c.settings.week||1;S.program=c.program||null;S.people=c.people;S.exercises=c.exercises;S.workouts=c.workouts;S.weights=c.weights||{};S.orm=c.orm||{};S.groups=c.groups||[];S.schedule=c.schedule;migrate();U.present=null;U.workout=null}
 // cfgBase is the last shared setup, serialized separately from editable state.
-function mergeWeights(base,local,remote){
+function mergeWeights(base,local,remote,overlaps){
   if(!base||!remote)return null;
   const structure=({weights,orm,pin,...rest})=>JSON.stringify(rest);
   if(structure(base)!==structure(local)||structure(base)!==structure(remote))return null;
@@ -2998,7 +3341,10 @@ function mergeWeights(base,local,remote){
       const b=base[key]?.[pid],l=local[key]?.[pid],r=remote[key]?.[pid];
       for(const id of keys(b,l,r)){
         const old=b?.[id],left=l?.[id],right=r?.[id];
-        if(left!==old&&right!==old&&left!==right)return null;
+        if(left!==old&&right!==old&&left!==right){
+          if(!overlaps)return null;
+          overlaps.push({key,pid,id,left,right});
+        }
         const value=left===old?right:left;
         if(value!==undefined)(merged[pid]??=Object.create(null))[id]=value;
       }
@@ -3016,15 +3362,23 @@ async function call(body){
     const j=await r.json();if(!j.ok)throw new Error(j.error||'Sheet refused the request');return j}
   finally{clearTimeout(tm)}
 }
-let busy=false,timer=null;
+let busy=false,timer=null,syncing;
 function later(){clearTimeout(timer);timer=setTimeout(sync,4000)}
-async function sync(show,choice){
+function sync(show,choice){
+  if(busy)return syncing;
+  return syncing=syncNow(show,choice);
+}
+async function syncNow(show,choice){
   const state=S,url=S.settings.syncUrl;
   if(!url||busy)return;
   busy=true;
   const current=()=>state===S&&url===S.settings.syncUrl;
   const before=JSON.stringify(cfg());
-  const conflict=ts=>{U.conflict=ts;U.sync='Sync paused. Review the two versions above.'};
+  let remoteCopy;
+  const conflict=ts=>{
+    U.conflict=ts;U.diffs=compareCrew(remoteCopy);U.review=weightReview(remoteCopy);
+    U.sync='Sync paused. Review the two versions above.';
+  };
   if(show){U.sync='Syncing…';soft()}
   try{
     if(S.retireBar?.url===url){
@@ -3036,15 +3390,21 @@ async function sync(show,choice){
     let r=await call();
     if(!current())return;
     const legacy=r.version!==2;
+    U.service={tools:!legacy&&r.workoutTools===1,controls:!!r.setControls};
     // Older scripts pack reps together, which would shift a set into a skipped column.
-    const waiting=!r.setControls&&S.queue.some(row=>row.slots);
-    const batch=S.queue.filter(row=>(!legacy||row.sets.length<=8)&&(!row.slots||r.setControls));
-    if(batch.length){
-      const receipt=await call({action:legacy?'log':'logV2',rows:batch});
+    const batch=S.queue.filter(row=>(!legacy||row.sets.length<=8)&&(!row.slots||r.setControls)&&(!row.plannedExercise||U.service.tools));
+    const waiting=batch.length<S.queue.length;
+    const entries=U.service.tools?(S.entryQueue||[]).slice():[];
+    if(batch.length||entries.length){
+      const receipt=await call({action:legacy?'log':'logV2',rows:batch,...(entries.length?{entries}:{})});
       if(!current())return;
       if(batch.some(row=>row.hybrid)){
         if(receipt.weekNotice)S.weekNotice=receipt.weekNotice;
-        else if(!receipt.weeks)S.weekNotice='Saved to Log. Update the Apps Script deployment to fill the weekly tabs.';
+        else if(!receipt.weeks){S.weekNotice=oldWeekNotice;S.missedWeek=batch.find(row=>row.hybrid).hybrid.session}
+      }
+      if(entries.length&&receipt.entries){
+        const ids=new Set(entries.map(e=>e.id));
+        S.entryQueue=S.entryQueue.filter(e=>!ids.has(e.id));
       }
       const sent=new Set(batch.map(row=>row.id));
       S.queue=S.queue.filter(row=>!sent.has(row.id));
@@ -3057,6 +3417,7 @@ async function sync(show,choice){
     // Retry one concurrent write using the newer copy returned under the lock.
     for(let attempt=0;attempt<2;attempt++){
       const remote=r.config?JSON.parse(r.config):null;
+      remoteCopy=remote;
       const populated=remote?.people?.length;
       // Remove only the obsolete PIN from the server's own snapshot. A newer
       // revision wins if another phone saves while this cleanup is in flight.
@@ -3074,6 +3435,12 @@ async function sync(show,choice){
       }
       const snapshot=JSON.stringify(cfg());
       if(choice&&(r.ts!==choice.ts||snapshot!==before||S.session))return conflict(r.ts);
+      if(choice?.merged){
+        if(!populated||!U.review||U.review.snapshot!==snapshot)return conflict(r.ts);
+        S.weights=choice.merged.weights;S.orm=choice.merged.orm;
+        rememberSetup(r.ts,r.config);save();
+        if(!S.cfgDirty)break;
+      }
       if(populated&&snapshot===JSON.stringify(remote)){
         rememberSetup(r.ts,snapshot);
         break;
@@ -3082,7 +3449,7 @@ async function sync(show,choice){
       if(download&&populated){
         if(snapshot!==before||(!choice&&S.cfgDirty)){S.needInit=false;S.cfgDirty=true;return conflict(r.ts)}
         if(S.session){U.sync='Crew updates paused until the workout ends.';return}
-        if(document.activeElement?.tagName==='INPUT'){U.sync='Crew updates paused while editing.';later();return}
+        if(editing()){U.sync='Crew updates paused while editing.';later();return}
         applyCfg(remote);rememberSetup(r.ts,JSON.stringify(cfg()));
         break;
       }
@@ -3096,7 +3463,7 @@ async function sync(show,choice){
         if(!merged)return conflict(r.ts);
         // Finish uses current weights to build log rows. Do not change them mid-set.
         if(S.session){U.sync='Weight updates paused until the workout ends.';return}
-        if(document.activeElement?.tagName==='INPUT'){U.sync='Weight updates paused while editing.';later();return}
+        if(editing()){U.sync='Weight updates paused while editing.';later();return}
         S.weights=merged.weights;S.orm=merged.orm;
         rememberSetup(r.ts,r.config);
         save();
@@ -3107,7 +3474,7 @@ async function sync(show,choice){
       const result=await call({action:'configV2',baseTs:r.ts,config:cfg()});
       if(!current())return;
       if(result.conflict){
-        if(choice||attempt||!result.config)return conflict(result.ts);
+        if(choice||attempt||!result.config){remoteCopy=result.config?JSON.parse(result.config):null;return conflict(result.ts)}
         r=result;
         continue;
       }
@@ -3116,19 +3483,21 @@ async function sync(show,choice){
       break;
     }
     U.conflict=null;
-    U.sync=waiting?'Update the Apps Script deployment to sync workouts with skipped sets. They are saved on this phone.':
+    U.diffs=null;U.review=null;U.linkIssue='';
+    U.sync=waiting?'Update the Apps Script deployment to sync skipped sets and replacements. They are saved on this phone.':
       'Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-  }catch(e){if(current())U.sync='Could not sync. Changes are saved here. Try again when connected.'}
+    return true;
+  }catch(e){if(current()){U.service=null;U.sync='Could not sync. Changes are saved here. Try again when connected.'}}
   finally{
     busy=false;
     if(current()){save();soft()}else later();
   }
 }
 // re-render only when it won't interrupt typing
-function soft(){const a=document.activeElement;if(!a||a.tagName!=='INPUT')render()}
+function soft(){if(!editing())render()}
 window.addEventListener('online',()=>sync());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
-setInterval(()=>{if(S.queue.length||S.cfgDirty||S.needInit||S.retireBar)sync()},60000);
+setInterval(()=>{if(S.queue.length||S.entryQueue?.length||S.cfgDirty||S.needInit||S.retireBar)sync()},60000);
 
 render();sync();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});

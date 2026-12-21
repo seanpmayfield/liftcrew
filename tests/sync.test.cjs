@@ -11,6 +11,9 @@ class Sheet {
   notes = {};
   formulas = {};
   columns = 26;
+  capacity = 1000;
+  getMaxRows(){return this.capacity}
+  insertRowsAfter(i,n){assert.equal(i,this.capacity);this.capacity+=n}
   getMaxColumns(){return this.columns}
   insertColumnsAfter(i,n){assert.equal(i,this.columns);this.columns+=n}
   getLastColumn(){return Math.max(0,...this.rows.map(r=>r.length))}
@@ -63,7 +66,7 @@ function phone(send,{confirm,alert,stored}={}){
   const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{},'#setWeight':{},'#barJoin':{}};
   const ctx=vm.createContext({
     document:{addEventListener(type,fn){if(type==='change')this.change=fn},querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
-    window:{addEventListener:noop,crypto:require('node:crypto').webcrypto},
+    window:{addEventListener:noop,scrollTo:noop,crypto:require('node:crypto').webcrypto},
     confirm,alert,location:{hostname:'localhost'},navigator:{},localStorage:{getItem:()=>stored?.value,setItem:(_,v)=>{if(stored)stored.value=v}},
     requestAnimationFrame:f=>ctx.frame=f,setInterval:noop,setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
@@ -73,7 +76,7 @@ function phone(send,{confirm,alert,stored}={}){
     }
   });
   vm.runInContext(app,ctx);
-  return {fields,modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,barRequest,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
+  return {fields,modelScript,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,barRequest,reportURL,pollBar,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
 }
 
 test('two phones keep conflicting edits until a version-checked choice',async()=>{
@@ -1739,4 +1742,246 @@ test('A full three-lifter workout fits in one shared rotation and records all si
   const current=send({action:'sharedBar',op:'read',key:a.S.session.link.key});
   assert.equal(current.board.closed,false);
   assert.equal(send({action:'sharedBar',op:'read',key:firstKey}).ok,false);
+});
+
+test('One phone records the actual entry times and installation for several lifters, including corrections and retries',async()=>{
+  const {send,tabs}=backend();
+  addWeek(tabs);
+  let fail=true;
+  const p=hybridPhone(data=>{
+    const reply=send(data);
+    if(data?.entries&&fail){fail=false;throw Error('offline')}
+    return reply;
+  });
+  const {S,A}=p,s=beginHybrid(p);
+  A.wEdit({pid:'a'});p.fields['#wIn'].value='135';A.wDone();
+  logReps(p,'a',[7]);skip(p,'b','exercise');
+  const events=JSON.parse(JSON.stringify(s.entries));
+  assert.deepEqual(events.map(e=>e.action),['weight','reps','correct','skip exercise']);
+  assert.ok(events.every(e=>e.phone===S.phoneID&&new Date(e.at).toISOString()===e.at));
+  assert.equal(events[3].person,'Example B');
+  assert.equal(p.cfg().phoneID,undefined);
+  await A.finish();
+  S.settings.syncUrl='mock';await p.sync();
+  assert.equal(S.entryQueue.length,4);
+  await p.sync();assert.equal(S.entryQueue.length,0);
+  assert.equal(tabs.Entries.rows.length,5);
+  assert.equal(tabs.Log.rows.length,2);
+  assert.deepEqual(tabs.Entries.rows[3].slice(1),[events[2].at,S.phoneID,s.date,s.name,'Example A','Barbell Bench Press','correct',1,135,'lb',7,events[2].local]);
+});
+
+test('A weekly retry repairs a prior Log-only deployment without appending or overwriting edited cells',async()=>{
+  const {tabs,send}=backend(),page=addWeek(tabs,1);
+  let updated=false;
+  const p=hybridPhone(data=>{
+    if(!updated&&data?.action==='logV2')return send({action:'log',rows:data.rows.map(({hybrid,...r})=>r)});
+    const reply=send(data);if(!updated)delete reply.workoutTools;return reply;
+  });
+  const s=beginHybrid(p);
+  p.S.weights.a={[s.cur]:135};logReps(p,'a',[8,9]);
+  await p.A.finish();p.S.settings.syncUrl='mock';await p.sync();
+  assert.match(p.S.weekNotice,/Update the Apps Script/);
+  assert.equal(p.S.queue.length,0);
+  assert.equal(p.S.entryQueue.length,4);
+  updated=true;await p.sync();
+  assert.equal(p.S.entryQueue.length,0);
+  assert.match(p.V.history(),/Retry weekly tab/);
+  const oldLog=JSON.stringify(tabs.Log.rows);
+  await p.A.retryWeek({id:s.id});
+  assert.deepEqual(page.rows[5].slice(10),[135,8,9,'']);
+  assert.equal(p.S.weekNotice,undefined);
+  page.rows[5][11]=6;
+  await p.A.retryWeek({id:s.id});
+  assert.equal(page.rows[5][11],6);
+  assert.match(p.U.repairMessage,/Kept existing/);
+  const bad=p.S.history[0].rows.map(r=>({...r,sets:[999]}));
+  assert.equal(send({action:'repairWeeks',rows:bad}).ok,false);
+  assert.equal(JSON.stringify(tabs.Log.rows),oldLog);
+});
+
+test('Girls starts empty, syncs once and keeps its own workout and roster',async()=>{
+  const {send}=backend(),p=hybridPhone(send),g=p.grp(),before=JSON.stringify(g);
+  p.S.settings.syncUrl='mock';await p.sync();
+  p.A.girls();p.A.girls();
+  const girls=p.grp();
+  assert.equal(girls.name,'Girls');
+  assert.equal(p.S.groups.filter(g=>g.name==='Girls').length,1);
+  assert.equal(girls.workouts.length+girls.people.length+girls.program.weeks.length,0);
+  p.fields['#newP']={value:'Demo D'};p.A.addP();p.A.addW();
+  assert.equal(girls.people.length,1);assert.equal(girls.workouts.length,1);
+  assert.equal(JSON.stringify(g),before);
+  await p.sync();
+  const b=phone(send);await b.sync();
+  b.A.pickG({id:girls.id});
+  assert.equal(b.gPeople()[0].name,'Demo D');
+  assert.equal(b.gWorkouts().length,1);
+  assert.equal(b.gWorkouts()[0].ex.length,0);
+});
+
+test('A replacement is for today only and the weekly cell identifies what was really lifted',async()=>{
+  const {tabs,send}=backend(),page=addWeek(tabs),p=hybridPhone(send);
+  const s=beginHybrid(p),original=s.cur,to=p.S.exercises.find(e=>e.name==='Squat').id;
+  const oldLineup=p.gWorkouts()[0].ex.slice();
+  p.S.weights.a={[to]:105};
+  p.fields['#replacement']={value:to};p.A.exerciseOptions();p.A.replaceExercise();
+  assert.equal(s.cur,to);
+  assert.deepEqual(p.gWorkouts()[0].ex,oldLineup);
+  logReps(p,'a',[8]);
+  p.fields['#replacement'].value=original;p.A.exerciseOptions();p.A.replaceExercise();
+  assert.equal(s.cur,to);
+  p.A.exerciseClose();p.A.exerciseOptions();p.A.omitExercise();
+  assert.equal(s.cur,s.ex[1]);
+  p.A.exSel({id:to});p.A.set({pid:'a',j:1});
+  assert.equal(s.sets[to].a.length,1);
+  p.A.exerciseOptions();p.A.omitExercise();
+  assert.equal(s.omitted[to],false);
+  await p.A.finish();p.S.settings.syncUrl='mock';await p.sync();
+  assert.equal(tabs.Log.rows[1][4],'Squat');
+  assert.deepEqual(page.rows[5].slice(10),['Used Squat · 105',8,'','']);
+  assert.equal(page.rows[5][0],'Barbell Bench Press');
+  assert.equal(beginHybrid(p).cur,original);
+});
+
+test('Linked exercise changes are host-only, preserve a departing guest, and capture the phone that entered each set',async()=>{
+  const {a,b,c,id,tabs,send}=await linkedCrew(1,undefined,true);
+  const to=a.S.exercises.find(e=>e.name==='Squat').id;
+  assert.ok(a.S.session.link.tools);
+  const guest={action:'sharedBar',key:b.S.session.link.key,revision:1,op:'swap',exercise:id,to,weights:[135,115,105]};
+  assert.equal(send(guest).ok,false);
+  assert.equal(send({...guest,op:'omit'}).ok,false);
+  b.A.exerciseOptions();assert.ok(!b.U.exercise);
+  await skip(c,'c','workout');await a.barRequest();
+  a.fields['#replacement']={value:to};
+  a.A.exerciseOptions();assert.ok(await a.A.replaceExercise(),a.U.barError);
+  await b.barRequest();await c.barRequest();
+  assert.equal(b.S.session.cur,to);assert.equal(c.S.session.ex[0],to);
+  assert.deepEqual(Array.from(b.S.session.sets[to].c),[null,null,null]);
+  await linkedWeight(a,'a',135);await linkedWeight(b,'b',105);
+  await a.barRequest();await linkedReps(a,'a',0,7);
+  await b.barRequest();await linkedReps(b,'b',0,8);
+  await a.barRequest();
+  const revision=a.S.session.link.revision;
+  const blocked=send({...guest,to:id,exercise:to,revision,key:a.S.session.link.key});
+  assert.equal(blocked.ok,false);
+  a.A.exerciseOptions();await a.A.omitExercise();
+  await b.A.refreshBar();
+  assert.equal(b.S.session.cur,b.S.session.ex[1]);
+  assert.equal(b.S.session.omitted[to],true);
+  await a.A.finish();
+  const entries=tabs.Entries.rows.filter(r=>r[7]==='reps');
+  assert.equal(entries.length,2);assert.notEqual(a.S.phoneID,b.S.phoneID);
+  assert.deepEqual(entries.map(r=>[r[2],r[5],r[11]]),[[a.S.phoneID,'Example A',7],[b.S.phoneID,'Example B',8]]);
+  assert.ok(tabs.Entries.rows.every(row=>!JSON.stringify(row).includes(b.S.session.link.key)));
+  assert.equal(tabs.Log.rows.length,3);
+});
+
+test('Reports use a local recipient list and screen context, excluding the roster, sheet URL and invitation codes',async()=>{
+  const {a,id,send}=await linkedCrew(1);
+  a.fields['#recipients']={value:'team@example.com, trainer@example.org'};
+  a.fields['#feedback']={value:'Wrong screen & lost reps? Please check.'};
+  a.fields['#reportState']={};
+  a.A.report();
+  const link=a.S.session.link,report=a.reportURL();
+  assert.match(report,/^mailto:team@example.com,trainer@example.org\?/);
+  assert.match(decodeURIComponent(report),/Wrong screen & lost reps\?/);
+  assert.match(a.U.report,/Barbell Bench Press/);
+  assert.match(a.U.report,/Linked host/);
+  for(const secret of [link.key,...link.codes,'Example A','mock','team@example.com'])
+    assert.ok(!a.U.report.includes(secret));
+  assert.ok(!JSON.stringify(a.cfg()).includes('team@example.com'));
+  assert.ok(!send().config.includes('example.com'));
+  a.fields['#recipients'].value='invalid?bcc=injected@example.org';
+  assert.equal(a.reportURL(),undefined);
+  assert.match(a.fields['#reportState'].textContent,/valid/);
+  a.A.closeReport();assert.equal(a.S.session.cur,id);
+});
+
+test('A setup conflict shows the differing weights and allows a safe return before any workout entry',async()=>{
+  const {send}=backend(),a=hybridPhone(send),b=phone(send,{confirm:()=>true,alert:()=>{}});
+  a.S.settings.syncUrl='mock';await a.sync();await b.sync();
+  const id=a.gWorkouts()[0].ex[0];
+  b.A.pickG({id:a.grp().id});beginHybrid(b);
+  a.S.weights.a={[id]:115};a.save(1);await a.sync();
+  b.S.weights.a={[id]:105};b.save(1);
+  await b.A.startBar();
+  assert.ok(!b.S.session.link);assert.match(b.U.linkIssue,/Compare/);
+  assert.match(b.conflictCard(),/phone 105 \/ crew 115/);
+  await b.A.backToSetup();assert.equal(b.S.session,null);
+  assert.equal(b.S.weights.a[id],105);
+  assert.equal(JSON.parse(send().config).weights.a[id],115);
+  beginHybrid(b);logReps(b,'a',[7]);await b.A.backToSetup();
+  assert.equal(b.S.session.sets[id].a[0],7);
+});
+
+test('Picking one overlapping weight keeps independent edits on both phones and lets the host link again',async()=>{
+  const {send}=backend(),host=hybridPhone(send),other=phone(send);
+  const [x,y,z]=host.gWorkouts()[0].ex;
+  host.S.settings.syncUrl='mock';await host.sync();await other.sync();
+  other.S.weights.a={[x]:150,[y]:95};other.save(1);await other.sync();
+  host.S.weights.a={[x]:145,[z]:110};host.save(1);await host.sync();
+  assert.match(host.conflictCard(),/Save selected weights/);
+  assert.equal(host.U.review.overlaps.length,1);
+  host.fields['#resolve-0']={value:'phone'};
+  await host.A.resolveWeights();
+  assert.equal(host.U.conflict,null);
+  const after=JSON.parse(send().config);
+  assert.deepEqual(after.weights.a,{[x]:145,[y]:95,[z]:110});
+  beginHybrid(host);await host.A.startBar();
+  assert.equal(host.S.session.link.host,true);
+});
+
+test('A stale choice cannot replace a newer weight, even if the review form was already open',async()=>{
+  const {send}=backend(),a=hybridPhone(send),b=phone(send);
+  a.S.settings.syncUrl='mock';await a.sync();await b.sync();
+  const x=a.gWorkouts()[0].ex[0];
+  b.S.weights.a={[x]:105};b.save(1);await b.sync();
+  a.S.weights.a={[x]:95};a.save(1);await a.sync();
+  b.S.weights.a[x]=115;b.save(1);await b.sync();
+  a.fields['#resolve-0']={value:'phone'};
+  await a.A.resolveWeights();
+  assert.equal(a.S.weights.a[x],95);
+  assert.equal(JSON.parse(send().config).weights.a[x],115);
+  assert.match(a.conflictCard(),/Crew · 115/);
+  a.fields['#resolve-0'].value='sheet';await a.A.resolveWeights();
+  assert.equal(a.U.conflict,null);assert.equal(a.S.weights.a[x],115);
+});
+
+test('Direct weight edits in Crew carry local time, UTC time and installation ID without leaking the ID into setup',async()=>{
+  const {send,tabs}=backend(),p=hybridPhone(send);
+  const id=p.gWorkouts()[0].ex[0];
+  p.S.settings.syncUrl='mock';await p.sync();
+  p.document.change({target:{dataset:{bind:'weights.a.'+id,num:''},value:'100'}});
+  await p.sync();
+  const row=tabs.Entries.rows[1];
+  assert.equal(row[2],p.S.phoneID);
+  assert.equal(row[7],'working weight');
+  assert.equal(row[9],100);
+  assert.match(row[12],/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.equal(send().config.includes(p.S.phoneID),false);
+});
+
+test('On-screen digits replace the starting weight and support decimals, backspace and a separate corrected weight',()=>{
+  const p=hybridPhone();
+  for(const input of ['wIn','setWeight']){
+    const field=p.fields['#'+input]={value:'95',dataset:{}};
+    for(const key of ['1','0','2','.','.','4','back','5'])p.A.digit({input,key});
+    assert.equal(field.value,'102.5');
+  }
+});
+
+test('Linking waits for an active sync and manual refresh leaves a partially entered report alone',async()=>{
+  const {send}=backend();
+  let hold=false,resume;
+  const p=hybridPhone(data=>hold&&!data?new Promise(resolve=>{resume=()=>resolve(send())}):send(data));
+  p.S.settings.syncUrl='mock';await p.sync();beginHybrid(p);
+  hold=true;
+  const first=p.sync(),second=p.A.startBar();
+  assert.equal(p.S.session.link,undefined);
+  hold=false;resume();await Promise.all([first,second]);
+  assert.equal(p.S.session.link.host,true);
+  p.A.report();
+  assert.equal(p.pollBar(),undefined);
+  assert.equal(await p.barRequest(),false);
+  p.A.closeReport();
+  assert.ok(await p.A.refreshBar());
 });

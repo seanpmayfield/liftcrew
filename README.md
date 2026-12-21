@@ -60,7 +60,12 @@ With the original script, rows of up to eight sets still sync. Longer rows and s
 
 ## When setups differ
 
-When two phones change different working weights, the app combines the edits using the last shared setup. It waits for an active workout to finish before applying the combined weights. If both phones change the same weight differently, other setup details differ, or the phone lacks a saved comparison copy, the app keeps the conflicting copy on the phone. Finish any active workout, compare changes with your crew and choose **Use the crew’s version** to discard local setup edits or **Use this device’s version for everyone** to replace the shared setup. This choice applies to the whole setup. Reapply any edits you want from the other copy. Workout logs sync separately.
+On **Today**, tap **Check sync** before linking. Each phone should show the same web app ending and support for linking, weekly retry and entry tracking. Compare the last six characters of the deployment ID with the web app under **Manage deployments**. Keep the full address private. An older script may accept Log entries without filling the weekly tabs.
+
+If you see **Two versions of your crew data**, review it between workouts. Before entering anything, you can use **Back to Today to review**. If you have already started lifting, finish the session on your chosen phone. Logs sync separately.
+
+- The app combines independent weight edits when the two phones share a setup history. For each disputed weight or max, choose the value you want, then tap **Save selected weights**. A personal phone can keep its own lifter’s changes. You can use a shared phone to review changes for everyone.
+- If members, plans or settings differ, or the phone lacks a comparison copy, use **Compare changes**. Check with the crew before choosing a whole setup. **Use the crew’s version** discards local setup edits. **Use this device’s version for everyone** replaces the shared setup. Reapply any edits you need from the other copy.
 
 An empty crew cannot replace the shared setup. Use the sheet copy to restore a crew removed by mistake.
 
@@ -81,12 +86,22 @@ The name choice helps prevent accidental edits. It provides no account authentic
 1. On **Today**, pick the workout, select who is here and tap **Start workout**.
 2. The top card shows who is up, the bar, and what to pull or add.
 3. Check **Last time** for the most recent weights and reps available for this lifter and exercise. **Today** shows the sets so far.
-4. Tap your weight to change it for upcoming sets. On one phone, tap a circle to log the planned reps. On linked phones, enter your reps and tap **Save reps**.
+4. Tap your weight to change it for upcoming sets. The first digit on the number pad replaces the displayed value. Use the step buttons to adjust it instead. On one phone, tap a circle to log the planned reps. On linked phones, enter your reps and tap **Save reps**.
 5. To fix a completed set, tap its filled circle, edit the weight or reps and tap **Save set**. Earlier sets keep their own weights.
 6. Tap **Skip…** to skip your next set, the rest of that exercise or the rest of the workout. If your current exercise is complete, use **Done early?** to skip your remaining exercises. Tap a dashed circle to undo a skip. A skipped turn leaves a blank in the sheet and prevents an automatic increase for that exercise. You can still record a genuine zero.
 7. Switch exercises with the chips at the top. **Finish** saves the workout to the Log.
 
 **Last time** uses results recorded on this phone and any previous results the host shared when you joined. It can be empty on a new phone. LiftCrew does not download the spreadsheet’s full Log.
+
+### Change today’s exercise
+
+The host or single phone can tap **Skip or replace exercise** below the exercise list. **Skip exercise** keeps completed sets and moves on. Select the skipped exercise to restore it. Individual lifters can still use **Skip** next to their names.
+
+Before entering any sets for the exercise, select another move outside today's lineup and tap **Replace for today**. The replacement uses its own weights and equipment. The original template stays in place for future workouts. **Log** shows the actual exercise. The weekly tab labels the substitution in the planned exercise’s Weight cell.
+
+### Report a bug
+
+Tap **Report a bug** at the bottom of the affected screen. Enter the recipients separated by commas and tap **Save addresses on this phone** once per phone. Describe what happened, check the screen details and tap **Open email draft**. You can attach a screenshot and send it from your email app. Hide private codes and links first. **Copy report** also works when no mail app is configured.
 
 ## Suggested weights
 
@@ -133,11 +148,17 @@ Choose a host who can stay until the end. A guest leaving early should choose **
 
 If reception drops, pause until the phones reconnect or have everyone stop entering sets. The host can select **One phone**, check the last confirmed entries against the crew’s recollection and add anything missing. Continue and finish offline on that phone. It will retry the upload when connected. Starting and finishing on one phone also works without linking.
 
+While the linked workout is visible, phones check for changes about every two seconds. The status shows the last successful check. Tap **Refresh** for an immediate check. Updates pause while typing or reviewing a dialog and slow down on a weak connection.
+
 ### See results in the workbook
 
 Use the Hybrid PPL Google Sheets template with the existing **Week 01** through **Week 12** tabs. Match each unique name in **Crew** to the headings in C3, G3 and K3. Keep the day headings, exercise names and Weight/S1/S2/S3 columns in place. Tab order does not matter.
 
 After **Finish**, the weekly page shows the actual load and first three sets under each name. Multiple loads are separated by a slash. The **Log** tab keeps every set, with a separate row for each change of weight. **Weights** shows the next working weights. A later workout for the same week and exercise can refresh cells previously filled by the app. The app leaves formulas and manual changes in place. If the weekly layout or names do not match, check the notice on the host phone’s **Log** screen. Missing weekly tabs are never created automatically.
+
+If you see **Saved to Log** with an Apps Script update message, check the connected deployment before trying again. Update the existing deployment once and reopen the app twice online. On the phone that finished the workout, open **Log → Sync now** and tap **Retry weekly tab** on the affected workout. This checks the saved Log rows first. It leaves the Log and manually edited cells alone. A different workbook or edited log row can prevent a match.
+
+The **Entries** tab records workout actions and manual weight or max changes with UTC and phone-local time, the lifter and a phone ID. Find that ID under **Settings**. It identifies the app installation, so separate installations on one device may have different IDs. Linked entries arrive as they are accepted. One-phone workout entries upload after Finish. Older workouts cannot supply missing phone IDs or times.
 
 ## Trainer planner
 
@@ -154,6 +175,8 @@ Under **Crew**, open a member and choose **Exercise model**. The male and female
 Everyone using LiftCrew can edit the plan and plate inventory without a PIN. Use a shared phone to add or remove members. On a personal phone, other lifters’ profiles and one-rep maxes are view only. Edits sync across the crew. Coordinate changes before editing shared workouts.
 
 Under **Plan > Setup > Groups**, the trainer can create groups. Each group has its own people, workouts, program weeks and preset weights. The first group starts with everyone and the current plan.
+
+On one shared phone, tap **Plan → Setup → Add Girls group** once and let the change sync. Girls starts with no members, workouts or program weeks. With Girls selected, add names under **Crew** and use **Add workout** in Setup to create independent routines. Selecting existing members shares their weights. Selecting existing workouts shares their templates.
 
 - **Week 1 starts on:** with a date set, each phone shows the right week by itself. The arrows then only change the week you are viewing.
 - **% 1RM per week:** loads that share of each lifter's one-rep max. Leave it empty to use the planned reps and the effort note.
