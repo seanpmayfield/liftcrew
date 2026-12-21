@@ -137,6 +137,10 @@ Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()`
 - Finish groups consecutive completed sets at the same load by person and exercise. It adds the workout to `history` and appends rows to `queue` on the host only. A gap before a completed set adds zero-based `slots` to each segment. `setSlots_()` restores the positions in Log and Week tabs. Hold those segments locally until `readConfig_()` advertises `setControls`.
 - `lastResult()` matches completed rows by lifter and exercise IDs, falling back to names in older logs. Guest summaries in `S.lastLinked` stay local. A guest who leaves after skipping the rest retains only their own confirmed sets. A guest who sees the rotation close can retain all confirmed sets.
 
+### Additional group
+
+`addGirls()` creates a single empty group on explicit setup. Preserve the original group when the user previously had no groups. The `girls` flag scopes the roster and workout editors. Keep the global exercise catalog and the standard group membership controls.
+
 ### Hybrid start date
 
 Use the Monday buttons in `hybridCard()` so mobile date pickers cannot submit a partial date. Browsing months uses only `U.startMonth`. A selected Monday or an empty string for manual weeks is stored in the group's existing `start` field. Use date-only UTC arithmetic when listing Mondays and previewing Week 2.
@@ -155,6 +159,16 @@ Enable `skip` and `correct` only when the host and deployment both support `boar
 
 `barRequest()` polls while the workout is visible and the user is not editing. Writes require the current revision, except for entering an untouched starting weight before anyone logs a set. Verify turn order on the server, including reversed ties on plated exercises. The host controls exercise selection and closes the rotation before using the normal Finish path. A stale Finish refreshes the board for review. Explicit offline fallback retains the host's last confirmed snapshot and retries `retire` with the old host key during sync. A late retirement must never close a different workout.
 
+### Workout controls and diagnostics
+
+`manageExercise()` limits group changes to the host or single phone. `omitExercise()` marks an exercise skipped without erasing sets. `replaceExercise()` swaps an unlogged move for today and records its original ID. `acceptBoard()` rebuilds the linked lineup, including replacement targets. The workbook matches `plannedExercise` to the original row and labels the actual movement. Hold replacement rows on the phone until the script supports them.
+
+`openBar()` awaits an in-flight sync before linking. The current host and script negotiate `board.tools`. Visible linked sessions poll every two seconds, skip overlapping requests and back off after failure. A read uses one atomic Script Properties snapshot. Keep all writes under the script lock. `editing()` protects inputs, report drafts and selection dialogs.
+
+`workoutEntry()` records phone-local and ISO time at entry with a stable per-install code. Keep the code outside the shared config. A single phone stages workout actions in `session.entries` until Finish. The local `entryQueue` also carries direct weight edits and accepted edits from older rotations. Remove only acknowledged IDs and deduplicate on retry. Current linked rotations write Entries on accepted mutations. The host alone writes the workout Log.
+
+`screenDetails()` builds a small, visible diagnostic summary. Never serialize the DOM, setup, roster, sync URL, codes or raw error messages into a report. `reportTo` stays in local storage. The mail client handles sending after the user reviews the draft.
+
 ## Google Sheet sync
 
 The app talks to an Apps Script web app whose URL the user pastes into Settings. There is no login on the phones.
@@ -162,6 +176,10 @@ The app talks to an Apps Script web app whose URL the user pastes into Settings.
 - `POST {action:'logV2', rows}` appends rows to the `Log` tab. Row IDs make this idempotent. The optional `hybrid: {week, day, session}` field directs `fillWeeks_()` to an existing weekly page. Match name, day and exercise. Use the date and Log position to ignore delayed replays. The Weight cell note stores the last app-written values so a later workout can preserve manual edits. Surface `weekNotice` separately from the Log receipt.
 - `POST {action:'configV2', baseTs, config}`: stores the shared setup in the `Config` tab and rewrites the readable `Weights` tab.
 - `GET`: returns `{ok, version: 2, ts, config}`.
+
+`readConfig_()` also advertises `workoutTools: 1`. Use that signal to enable entry uploads and `repairWeeks`. The latter verifies the workout against existing Log rows before reusing `fillWeeks_()`. A sticky notice from a past upload and the currently connected script version are independent.
+
+`weightReview()` offers per-weight decisions only when a baseline exists and shared structures match. Require a current revision and unchanged device snapshot. Retain the explicit whole-setup choice if a merge cannot be made safely.
 
 Rules worth keeping:
 

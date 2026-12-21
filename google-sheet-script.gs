@@ -28,18 +28,29 @@ function readConfig_() {
   if (last > 1) {
     config = sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]).slice(1)).join('');
   }
-  return { ok: true, version: 2, setControls: true, ts, config };
+  return { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, ts, config };
 }
 
 function doPost(e) {
+  let d;
+  try {
+    d=JSON.parse(e.postData.contents);
+    // A poll only reads one atomic Script Properties value. Writes still take the lock.
+    if (d?.action==='sharedBar' && d.op==='read') return out_(sharedBar_(d));
+  } catch (err) { return out_({ok:false,error:String(err)}); }
   return locked_(() => {
-    const d = JSON.parse(e.postData.contents);
     if (d.action === 'sharedBar') return sharedBar_(d);
+    if (d.action === 'repairWeeks') return repairWeeks_(d.rows);
     // Older phones can still send logs, but cannot safely replace setup.
     if (d.action === 'log' || d.action === 'logV2') {
-      const rows = d.rows || [], positions = saveLog_(rows);
-      if (!rows.some(r => r.hybrid)) return { ok: true };
-      return { ok: true, weeks: true, weekNotice: fillWeeks_(rows, positions) };
+      const rows = d.rows || [], positions = rows.length ? saveLog_(rows) : new Map();
+      const receipt = {ok:true};
+      if (d.entries?.length) {
+        saveEntries_(d.entries);
+        receipt.entries=true;
+      }
+      if (!rows.some(r => r.hybrid)) return receipt;
+      return { ...receipt, weeks: true, weekNotice: fillWeeks_(rows, positions) };
     }
     if (d.action !== 'configV2') throw new Error('Update LiftCrew before syncing setup');
     if (!Array.isArray(d.config?.people) || !d.config.people.length) {
@@ -68,6 +79,54 @@ function locked_(run) {
   } finally {
     if (acquired) lock.releaseLock();
   }
+}
+
+function ensureRows_(sh,required) {
+  const count=sh.getMaxRows();
+  if (required>count) sh.insertRowsAfter(count,Math.max(100,required-count));
+}
+
+// Entries is an audit trail. Log remains one row per run of sets at the same load.
+function saveEntries_(entries) {
+  const sh=sheet_('Entries');
+  if (sh.getLastRow() && sh.getRange(1,1).getValue()!=='Entry ID')
+    throw Error('The Entries tab already has other data. Rename that tab to keep it separate.');
+  if (!sh.getLastRow()) {
+    sh.appendRow(['Entry ID','Entered (UTC)','Phone','Workout date','Workout','Lifter','Exercise','Action','Set','Weight','Unit','Reps','Phone local time']);
+    sh.setFrozenRows(1);
+    sh.hideColumns(1);
+  }
+  const end=sh.getLastRow(), seen=new Set(end>1?sh.getRange(2,1,end-1,1).getValues().flat():[]);
+  const text=v=>String(v??'').replace(/^([=+@-])/,"'$1");
+  const lines=[];
+  for (const e of entries) {
+    if (!e.id || seen.has(e.id)) continue;
+    seen.add(e.id);
+    lines.push([e.id,e.at,e.phone,e.date,e.workout,e.person,e.exercise,e.action,e.set,e.weight,e.unit,e.reps,e.local]
+      .map(v=>Number.isFinite(v)?v:text(v)));
+  }
+  ensureRows_(sh,end+lines.length);
+  if (lines.length) sh.getRange(end+1,1,lines.length,13).setValues(lines);
+}
+
+// A retry can only use an existing, matching Log row. Never append to Log
+// or replace a manual entry when an older deployment missed the weekly tabs.
+function repairWeeks_(rows) {
+  const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG);
+  if (!Array.isArray(rows) || !rows.length || !sh || sh.getLastRow()<2)
+    throw Error('Check the connected spreadsheet and the saved Log first.');
+  const lines=sh.getRange(2,1,sh.getLastRow()-1,sh.getLastColumn()).getValues();
+  const positions=new Map(lines.map((line,i)=>[line[0],i+2]));
+  for (const row of rows) {
+    const line=lines[positions.get(row.id)-2];
+    const date=line?.[1];
+    const day=typeof date?.getTime==='function'?Utilities.formatDate(date,sh.getParent().getSpreadsheetTimeZone(),'yyyy-MM-dd'):date;
+    if (!line || !row.hybrid || day!==row.date || line[2]!==row.workout || line[3]!==row.person ||
+        line[4]!==row.exercise || line[5]!==row.weight || line[6]!==row.unit ||
+        JSON.stringify(line.slice(8).filter(v=>v!==''))!==JSON.stringify(row.sets))
+      throw Error('The saved Log differs from this workout. Check the connection and Log before retrying.');
+  }
+  return {ok:true,weeks:true,weekNotice:fillWeeks_(rows,positions)};
 }
 
 // Keep holes for skipped turns without putting a fake zero in the workout log.
@@ -112,6 +171,7 @@ function saveLog_(rows) {
     for (let i = 0; i < width; i++) line.push(cells[i]??'');
     add.push(line);
   });
+  ensureRows_(sh,last+add.length);
   if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
   return seen;
 }
@@ -168,7 +228,7 @@ function fillWeeks_(rows, positions) {
     const people = [2,6,10].filter(i => norm(r.person) && norm(grid[2][i])===norm(r.person));
     const blocks = [4,11,18,25].filter(i => norm(grid[i][0]).split(' ')[0]===norm(day));
     const matches = [1,2,3,4,5,6].map(i=>i+blocks[0]).filter(i=>
-      norm(r.exercise) && norm(grid[i]?.[0])===norm(r.exercise));
+      norm(r.plannedExercise||r.exercise) && norm(grid[i]?.[0])===norm(r.plannedExercise||r.exercise));
     const col = people[0], row = matches[0];
     if (people.length!==1 || norm(grid[3][0])!=='exercise' ||
         grid[3].slice(col,col+4).map(norm).join()!=='weight,s1,s2,s3' ||
@@ -186,7 +246,7 @@ function fillWeeks_(rows, positions) {
       groups.set(key,entry);
     }
     entry.position = Math.max(entry.position,position);
-    entry.segments.push({position,weight:r.weight,sets:r.sets,slots:r.slots});
+    entry.segments.push({position,weight:r.weight,sets:r.sets,slots:r.slots,substitute:r.plannedExercise?r.exercise:null});
   }
   for (const {name,page,row,col,date,position,segments} of groups.values()) {
     const present = page.grid[row].slice(col,col+4);
@@ -207,7 +267,8 @@ function fillWeeks_(rows, positions) {
       if (!part.slots) reps.push(...part.sets);
       else setSlots_(part).forEach((r,j)=>reps[j]=r);
     }
-    const values = [segments.length===1?segments[0].weight:segments.map(x=>x.weight).join(' / '),
+    const weight=segments.length===1?segments[0].weight:segments.map(x=>x.weight).join(' / ');
+    const values = [segments[0].substitute?'Used '+segments[0].substitute+' · '+weight:weight,
       reps[0]??'',reps[1]??'',reps[2]??''];
     if (reps.length>3) warnings.add('Only the first three sets fit in '+name);
     page.sh.getRange(row+1,col+1,1,4).setValues([values]);
@@ -237,7 +298,7 @@ function sharedBar_(d) {
     return {ok:true,retired:true};
   }
   const validWeight=w=>Number.isFinite(w) && w>=0 && w<=10000;
-  function persist(room) {
+  function persist(room,entry) {
     let data=JSON.stringify(room);
     // Previous results are optional. Preserve space for actual sets first.
     if (room.previous && Utilities.newBlob(data).getBytes().length>8800) {
@@ -246,6 +307,7 @@ function sharedBar_(d) {
     }
     if (Utilities.newBlob(data).getBytes().length>8800)
       return fail('The rotation is too large. Continue on the host phone.');
+    if (entry && room.board.tools) saveEntries_([entry]);
     store.setProperty(key,data);
     return view(room,true);
   }
@@ -282,11 +344,14 @@ function sharedBar_(d) {
     const codes=ids.map(()=>Utilities.getUuid().replace(/-/g,'').slice(0,12).toUpperCase());
     // Older hosts cannot distinguish skipped turns from completed sets.
     if (d.setControls===true) board.setControls=true;
+    if (board.setControls && d.tools===1) board.tools=1;
     const previous=board.setControls && Array.isArray(d.previous)?d.previous:undefined;
     return persist({host:d.key,codes,board,previous,until:Date.now()+12*3600000});
   }
   if (!host && seat<0) return fail('The code is invalid or the workout expired.');
   const board=saved.board;
+  if (board.tools && !host && d.op==='read' && d.previous && !d.tools)
+    return fail('Reopen the updated app before joining this workout.');
   if (d.op==='read' || board.closed) return view(saved,false);
   const move=board.moves.find(x=>x.id===board.cur);
   // Day-one weights often arrive at the same time. An older screen may
@@ -299,9 +364,31 @@ function sharedBar_(d) {
     board.closed=true;
   } else if (d.op==='select' && host && board.moves.some(x=>x.id===d.exercise)) {
     board.cur=d.exercise;
+  } else if (board.tools && host && d.exercise===board.cur && d.op==='omit') {
+    move.omitted=!move.omitted;
+    if (move.omitted && d.next && board.moves.some(m=>m.id===d.next && !m.omitted)) board.cur=d.next;
+  } else if (board.tools && host && d.exercise===board.cur && d.op==='swap') {
+    if (move.sets.some(a=>a.some(set=>set[0]!==null)) || board.moves.some(m=>m.id===d.to))
+      return fail('Replace only an unlogged exercise with one outside today’s lineup.');
+    const current=readConfig_(), config=JSON.parse(current.config);
+    const ex=config.exercises.find(e=>e.id===d.to);
+    const target=config.groups.find(g=>g.id===board.group)?.program.hybrid?.[d.to]||ex;
+    if (current.ts!==board.ts || !ex || !Number.isInteger(target.sets) || target.sets<1 || target.sets>500 ||
+        !Array.isArray(d.weights) || d.weights.length!==board.present.length || !d.weights.every(validWeight))
+      return fail('Check the replacement and the synced plan.');
+    // Preserve the absence of lifters who are done for the day.
+    move.sets=move.sets.map(a=>a.length===move.limit?Array.from({length:target.sets},()=>[null,0,0,[]]):[]);
+    move.original=move.original||move.id;
+    move.id=board.cur=d.to;
+    move.weights=d.weights;
+    move.limit=target.sets;
+    move.bar=ex.pl&&!ex.nw?ex.bar:null;
+    delete move.last;
+    delete move.omitted;
+    if (saved.previous) saved.previous[board.moves.indexOf(move)]=[];
   } else {
     const i=board.present.indexOf(d.pid), j=d.index;
-    if (i<0 || !host && i!==seat || move.id!==d.exercise) return fail('Use your own lifter and the current exercise.');
+    if (move.omitted || i<0 || !host && i!==seat || move.id!==d.exercise) return fail('Use your own lifter and the current exercise.');
     const sets=move.sets[i];
     if (board.setControls && d.op==='skip') {
       if (!['set','exercise','workout'].includes(d.scope) || j!==sets.length ||
@@ -346,5 +433,5 @@ function sharedBar_(d) {
     } else return fail('Check the set or weight.');
   }
   board.revision++;
-  return persist(saved);
+  return persist(saved,d.entry);
 }
