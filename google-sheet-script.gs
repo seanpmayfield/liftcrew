@@ -41,7 +41,7 @@ function storedConfig_() {
   if (last > 1) {
     config = sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]).slice(1)).join('');
   }
-  return { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, sheetWeights: 1, weekPlan: 1, ts, config };
+  return { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, sheetWeights: 1, weekPlan: 1, personalLog: 1, ts, config };
 }
 
 function readConfig_() {
@@ -66,6 +66,7 @@ function doPost(e) {
     if (d?.action==='sharedBar' && d.op==='read') return out_(sharedBar_(d));
   } catch (err) { return out_({ok:false,error:String(err)}); }
   return locked_(() => {
+    if (d.action === 'historyV1') return historyPage_(d);
     if (d.action === 'sharedBar') return sharedBar_(d);
     if (d.action === 'repairWeeks') return repairWeeks_(d.rows);
     // Older phones can still send logs, but cannot safely replace setup.
@@ -213,6 +214,99 @@ function saveLog_(rows) {
   return seen;
 }
 
+// Private read codes stay in Script Properties, never in the crew setup,
+// log, or public GET. Only the bound spreadsheet menu can issue them.
+const historyKey_ = pid => 'liftcrew.history.'+pid;
+function showHistoryCodes() {
+  const ui=SpreadsheetApp.getUi();
+  try {
+    const lines=withLock_(()=>{
+      const saved=storedConfig_();
+      const people=saved.config && JSON.parse(saved.config).people;
+      if (!people?.length) throw Error('Sync the crew first.');
+      const store=PropertiesService.getScriptProperties();
+      return people.map(p=>{
+        const key=historyKey_(p.id);
+        let code=store.getProperty(key);
+        if (!code) {
+          code=Utilities.getUuid().replace(/-/g,'').toUpperCase().slice(0,24);
+          store.setProperty(key,code);
+        }
+        const name=String(p.name).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        return '<label>'+name+'<input readonly onclick="this.select()" value="'+code.match(/.{6}/g).join('-')+'"></label>';
+      });
+    });
+    const html=HtmlService.createHtmlOutput(`<!doctype html><html lang="en"><style>
+      body{font:16px/1.4 system-ui,sans-serif;background:#101318;color:#f4f6fa;padding:8px 16px}
+      label{display:block;color:#ccf434;font-weight:600;overflow-wrap:anywhere}
+      input{display:block;box-sizing:border-box;width:100%;background:#1f222b;color:white;font:16px monospace;
+        padding:10px;border:1px solid #545965;border-radius:8px;margin:5px 0 14px;cursor:text}
+      </style><p>Click a code to select it. Copy it and share it privately with that lifter only.</p>
+      ${lines.join('')}
+      <p>On the phone, choose your name under Settings → This phone. Open Log, paste your code and tap Connect history.</p></html>`);
+    ui.showModalDialog(html.setWidth(430).setHeight(452),'Personal history codes');
+  } catch (err) { ui.alert(err.message); }
+}
+
+function resetHistoryCodes() {
+  const ui=SpreadsheetApp.getUi();
+  if (ui.alert('Reset all history codes?', 'All phones will need new codes to download history. Existing offline copies and Log rows stay in place.',ui.ButtonSet.YES_NO)!==ui.Button.YES) return;
+  withLock_(()=>{
+    const store=PropertiesService.getScriptProperties();
+    for (const k of store.getKeys()) if (k.startsWith(historyKey_(''))) store.deleteProperty(k);
+  });
+  showHistoryCodes();
+}
+
+// Read only the selected lifter's completed rows. Log IDs have been
+// session-exercise-lifter[-segment] since the first release. A name alone
+// cannot identify the owner of a historical row after a rename.
+function historyPage_(request) {
+  const book=SpreadsheetApp.getActiveSpreadsheet(), {pid,baseTs,after=0}=request;
+  if (typeof pid!=='string' || !/^[a-z0-9_]+$/i.test(pid) ||
+      typeof request.code!=='string' || !request.code ||
+      request.code!==PropertiesService.getScriptProperties().getProperty(historyKey_(pid)))
+    return {ok:false,historyDenied:true,error:'Check the private code for this lifter.'};
+  if (!book.getSheetByName(CFG)) throw Error('Sync the crew first.');
+  const saved=storedConfig_(), config=saved.config && JSON.parse(saved.config);
+  if (baseTs!==saved.ts || config?.people?.filter(p=>p.id===pid).length!==1)
+    throw Error('Sync this phone and check its lifter before reading history.');
+  const sheet=book.getSheetByName(LOG), total=Math.max(0,(sheet?.getLastRow()||0)-1);
+  const end=request.end??total;
+  if (!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(end)||end<0||end>total)
+    throw Error('Check the Log and sync again.');
+  // Pin a high-water mark across pages. A shortened Log needs a fresh read.
+  const start=after>end?0:after, next=Math.min(end,start+500);
+  const result={ok:true,pid,ts:baseTs,start,next,end,rows:[]};
+  if (next===start) return result;
+  const width=Math.min(sheet.getLastColumn(),508);
+  const head=sheet.getRange(1,1,1,width).getValues()[0];
+  if (head.slice(0,9).join('|')!=='ID|Date|Workout|Name|Exercise|Weight|Unit|Total reps|Set 1')
+    throw Error('Check the Log headings before downloading history.');
+  let cols=9;
+  while (cols<width && head[cols]==='Set '+(cols-7)) cols++;
+  const zone=book.getSpreadsheetTimeZone();
+  const lines=sheet.getRange(start+2,1,next-start,cols).getValues();
+  for (const line of lines) {
+    const [id,when,workout,person,exercise,weight,unit]=line;
+    const match=typeof id==='string' && id.match(/^([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)(?:-\d+)?$/i);
+    if (!match || match[3]!==pid) continue;
+    const date=typeof when?.getTime==='function'?Utilities.formatDate(when,zone,'yyyy-MM-dd'):when;
+    const sets=[],slots=[];
+    for (let j=8;j<cols;j++) {
+      if (line[j]==='') continue;
+      sets.push(line[j]);slots.push(j-8);
+    }
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || ![workout,person,exercise].every(s=>typeof s==='string'&&s.trim()) ||
+        !['kg','lb'].includes(unit) || !Number.isFinite(weight) || weight<0 || !sets.length ||
+        !sets.every(n=>Number.isSafeInteger(n)&&n>=0)) continue;
+    const row={id,date,workout,person,exercise,weight,unit,sets,pid,exerciseId:match[2]};
+    if (slots.some((j,i)=>i!==j)) row.slots=slots;
+    result.rows.push(row);
+  }
+  return result;
+}
+
 function saveConfig_(ts, config) {
   // Stored as text chunks for the app to read back. Each chunk starts with "#" so Sheets never treats it as a formula.
   const json = JSON.stringify(config);
@@ -337,7 +431,9 @@ function weekList_(weeks) {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('LiftCrew')
-    .addItem('Apply to future weeks…','editFutureWeeks').addToUi();
+    .addItem('Apply to future weeks…','editFutureWeeks')
+    .addItem('Personal history codes…','showHistoryCodes')
+    .addItem('Reset history codes…','resetHistoryCodes').addToUi();
 }
 
 function editFutureWeeks() {

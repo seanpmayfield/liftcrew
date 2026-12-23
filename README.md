@@ -44,7 +44,7 @@ The first phone to connect uploads its names, weights and workouts. Every phone 
 
 LiftCrew creates tabs as needed.
 
-- **Log**: one row per person per exercise, with weight and reps for each set.
+- **Log** keeps each lifter’s completed sets. A weight change during an exercise starts another row.
 - **Weights** shows everyone's working weights. After you enable two-way sync, you can enter weights here or in Crew.
 - **Entries** records individual workout actions and working weight changes.
 - **Config**: the app's saved setup. Leave it alone.
@@ -90,6 +90,19 @@ Everyone can see the bar order and weights. Each personal phone can edit its own
 If someone forgets their phone, the host can tap **One phone** and confirm to log for everyone until **Finish**. Between sessions, use **Settings → This phone → Change** to switch names or select **Use as shared phone**. Shared phones can manage the crew and log for everyone. Existing installs stay shared until you choose a name.
 
 The name choice helps prevent accidental edits. It provides no account authentication. The plan and plates are still shared, and anyone with access to the sync address can still access the shared setup.
+
+### Get previous workouts on a personal phone
+
+Use this after reinstalling LiftCrew or when one phone records sets for the whole crew. The original phone must finish the workout and sync it to the spreadsheet’s **Log** first.
+
+1. The spreadsheet owner updates the existing Apps Script deployment, reloads the spreadsheet and chooses **LiftCrew → Personal history codes**. Click a code to select it, then copy and send just that code privately to the matching lifter. Anyone with spreadsheet editor access can view these codes.
+2. On each phone, check **Settings → Sync now**. Confirm that the ending of the web app address matches the host phone. Under **This phone**, choose your own name.
+3. Open **Log**, paste your personal history code and tap **Connect history**. This code is separate from the shorter invitation to a live workout.
+4. Check the workout date, weight and reps. **Last time** uses those sets in your next workout. The app checks for more completed workouts while idle, when you reopen it and when you tap **Sync now**. Tap **Sync now** for a full refresh after a correction in Log.
+
+Personal phones show and export just that lifter’s rows. A shared phone shows every workout recorded locally. Downloading results leaves the original workouts and working weights alone. An entry typed only on a weekly tab cannot be restored. Keep the hidden row IDs in Log intact.
+
+LiftCrew keeps the code and downloaded workouts on this phone for offline use. **Disconnect history**, changing the assigned lifter or changing the sync address removes this download. Workouts finished on the phone remain. After reinstalling, enter the same code again. If a code was shared by mistake, **LiftCrew → Reset history codes** replaces all codes. Distribute the new ones individually. A reset cannot erase copies already saved offline.
 
 ## Using it at the gym
 
@@ -152,7 +165,7 @@ Update the Apps Script on the intended workout sheet first. Check **Settings →
 2. On each other phone, open **Today → Join a shared workout**, enter the code and tap **Join**. One workout can be open per script at a time. Codes expire after 12 hours or when the workout ends.
 3. Tap **+ Add weight** beside your name for each new exercise. Enter the total including the bar. For plated lifts, wait for all starting weights. Follow **Up now** and check the plates on each side, including the return to the heaviest lifter. If the exact load is unavailable, check the displayed weight before lifting.
 4. Tap your set, enter reps and tap **Save reps**. Allow a few seconds for the next turn to appear. The host chooses the next exercise. A host using a shared phone can log for anyone. If the app reports a change from another phone, review the latest sets before trying again.
-5. The host taps **Finish** once for everyone. The host phone keeps the local history and sends results to the spreadsheet. **Leave** on another phone only disconnects that phone.
+5. The host taps **Finish** once for everyone. The host phone keeps the local history and sends results to the spreadsheet. Connected personal phones download their own results after the upload. **Leave** on another phone only disconnects that phone.
 
 Choose a host who can stay until the end. A guest leaving early should choose **Skip rest of workout**, wait for the dashes to appear and then tap **Leave**. The next lifter can continue and the host will save the completed sets. If the host stops lifting, the host phone still needs to switch exercises and finish.
 
