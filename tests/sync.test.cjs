@@ -85,7 +85,7 @@ function backend(lock={waitLock(){},releaseLock(){}}){
 }
 
 function phone(send,{confirm,alert,stored}={}){
-  const noop=()=>{},modelScript=new EventTarget(),fields={'#rIn':{},'#wIn':{},'#setWeight':{},'#barJoin':{}};
+  const noop=()=>{},modelScript=new EventTarget(),fields={'#app':{},'#rIn':{},'#wIn':{},'#setWeight':{},'#barJoin':{}};
   const ctx=vm.createContext({
     document:{addEventListener(type,fn){if(type==='change')this.change=fn},querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
     window:{addEventListener:noop,scrollTo:noop,crypto:require('node:crypto').webcrypto},
@@ -2850,4 +2850,183 @@ test('Personal Log exports only the selected person and keeps private codes and 
   assert.ok(!JSON.stringify(start).includes(code));
   assert.equal(start.previous[0][1],null);
   assert.equal(p.lastResult({id:x},'b').sets[0][0],87.5);
+});
+
+test('Live sync refreshes a joined phone on Log and Settings before Finish, even with unchanged setup',async()=>{
+  const {a,b,id,send,tabs}=await linkedCrew(2,undefined,true);
+  const stamp=send().ts;
+  b.S.tab='history';
+  await linkedReps(a,'a',0,9);
+  assert.equal(b.S.session.sets[id].a.length,0);
+  await b.A.sync();
+  assert.equal(b.S.session.sets[id].a[0],9);
+  assert.match(b.V.history(),/Live workout/);
+  assert.match(b.V.history(),/140 lb × 9/);
+  assert.match(b.fields['#app'].innerHTML,/140 lb × 9/);
+  b.S.tab='settings';await linkedReps(a,'a',0,11);
+  await b.pollBar();
+  assert.match(b.V.settings(),/140 lb × 11/);
+  assert.equal(send().ts,stamp);
+  assert.ok(!tabs.Log);
+  assert.equal(b.S.history.length+b.S.queue.length,0);
+  await a.A.finish();await b.A.sync();
+  assert.equal(b.S.session,null);
+  assert.doesNotMatch(b.V.history(),/class="card liveWorkout"/);
+  assert.equal(tabs.Log.rows.length,2);
+});
+
+test('Live view gives only paired participants a read-only preview, then switches to personal history',async()=>{
+  const book=await weightCrew(),{host,send,tabs,x}=book;
+  const b=phone(send,{confirm:()=>true}),c=phone(send,{confirm:()=>true});
+  const code=historyCode(book,'b');
+  await pairPhone(b,'b',code);await pairPhone(c,'c',historyCode(book,'c'));
+  b.S.tab='settings';assert.match(b.V.settings(),/Live viewing available/);b.S.tab='history';
+  beginHybrid(host,0,2);await host.A.startBar();
+  const hostKey=host.S.session.link.key,invite=host.S.session.link.codes[1];
+  await linkedReps(host,'b',0,9);
+  await b.A.sync();await c.A.sync();
+  assert.equal(b.S.session,null);
+  assert.match(b.V.history(),/Live workout · Watching/);
+  assert.match(b.V.history(),/115 lb × 9/);
+  assert.match(b.vStart(),/115 lb × 9/);
+  assert.doesNotMatch(c.V.history(),/115 lb × 9|Live workout · Watching/);
+  const preview={action:'liveViewV1',baseTs:b.S.cfgTs,pid:'b',code};
+  assert.equal(send({...preview,pid:'a'}).historyDenied,true);
+  assert.equal(send({...preview,code:invite}).historyDenied,true);
+  assert.equal(send({...preview,baseTs:1}).live,null);
+  assert.equal(send({action:'sharedBar',op:'read',key:code}).ok,false);
+  const exposed=JSON.stringify(send(preview));
+  for(const secret of [hostKey,invite,code,'previous','codes','key','phone'])assert.ok(!exposed.includes(secret));
+  assert.ok(!JSON.stringify(b.S).includes(invite));
+  assert.equal(b.S.queue.length+b.S.history.length+b.S.personalLog.rows.length,0);
+  await linkedReps(host,'a',0,7);
+  await b.pollBar();
+  assert.match(b.V.history(),/100 lb × 7/);
+  await host.A.exSel({id:host.S.session.ex[1]});await b.pollBar();
+  assert.match(b.V.history(),/Incline Barbell Bench Press/);
+  assert.ok(!tabs.Log);
+  await host.A.finish();await b.pollBar();await b.sync();
+  assert.ok(!b.U.watch);
+  assert.equal(b.historyFor().length,1);
+  assert.deepEqual(Array.from(b.historyFor()[0].rows,r=>[r.pid,r.exerciseId,r.sets[0]]),[['b',x,9]]);
+  assert.equal(tabs.Log.rows.length,3);
+});
+
+test('Live view does not follow a different lifter, interrupted sync, or an older host without sharing',async()=>{
+  const book=await weightCrew(),{host,send,ctx,ui}=book;
+  let offline=false,change=false;
+  const b=phone(d=>{
+    if(d?.action==='liveViewV1'){
+      if(offline)throw Error('offline');
+      if(change)b.A.phoneLifter({id:'c'});
+    }
+    return send(d);
+  },{confirm:()=>true});
+  await pairPhone(b,'b',historyCode(book,'b'));
+  beginHybrid(host,0,2);await host.A.startBar();
+  await b.minute();
+  assert.match(b.V.history(),/Live workout · Watching/);
+  offline=true;await b.pollBar();assert.match(b.V.history(),/Updates paused/);
+  offline=false;await b.pollBar();assert.doesNotMatch(b.V.history(),/Updates paused/);
+  change=true;await b.pollBar();assert.ok(!b.U.watch);
+  assert.doesNotMatch(b.V.history(),/Live workout · Watching/);
+  change=false;await pairPhone(b,'b',historyCode(book,'b'));
+  ui.answer='yes';ctx.resetHistoryCodes();
+  await b.pollBar();
+  assert.ok(!b.U.watch&&!b.S.personalLog);
+  const store=ctx.PropertiesService.getScriptProperties(),key='liftcrew.rotation.v1';
+  const room=JSON.parse(store.getProperty(key));delete room.board.liveView;store.setProperty(key,JSON.stringify(room));
+  await pairPhone(b,'b',historyCode(book,'b'));
+  assert.ok(!b.U.watch);
+  assert.match(b.V.history(),/Join with a workout code/);
+});
+
+test('Week-to-week defaults match lifter, movement, planned day and set position without awarding progress in advance',async()=>{
+  const {host:p,x}=await weightCrew();
+  const s=beginHybrid(p,0,2);
+  logReps(p,'a',[10,9,8]);
+  logReps(p,'b',[7]);skip(p,'b');logReps(p,'b',[11]);
+  s.sw[x].b[2]=125;
+  await p.A.finish();
+  const wrap=(id,day,week,reps)=>({id,name:'Other',date:p.today(),rows:[{pid:'a',exerciseId:x,weight:125,unit:'lb',sets:reps,hybrid:{week,day}}]});
+  p.S.history.unshift(wrap('later','Friday',2,[17,17,17]),wrap('old','Monday',1,[15,15,15]));
+  const next=beginHybrid(p,0,3);
+  assert.equal(next.sets[x]?.a?.length||0,0);
+  assert.equal(next.entries?.length||0,0);
+  const reps=pid=>Array.from(p.vSession().matchAll(new RegExp('data-act="set" data-pid="'+pid+'" data-j="[0-9]+">([0-9]+)</button>','g')),m=>+m[1]).slice(-3);
+  assert.deepEqual(reps('a'),[10,9,8]);assert.deepEqual(reps('b'),[7,8,11]);
+  for(let j=0;j<3;j++)for(const pid of ['a','b'])p.A.set({pid,j});
+  assert.deepEqual(Array.from(next.sets[x].a),[10,9,8]);
+  assert.deepEqual(Array.from(next.sets[x].b),[7,8,11]);
+  assert.equal(next.entries[0].reps,10);
+  p.A.set({pid:'a',j:0});p.fields['#rIn'].value=6;p.A.rDone();
+  assert.equal(next.sets[x].a[0],6);
+  await p.A.finish();
+  assert.equal(p.S.weights.a[x],100);
+  const missed=beginHybrid(p,0,5);p.A.set({pid:'a',j:0});
+  assert.equal(missed.sets[x].a[0],8);
+});
+
+test('Previous reps come from the downloaded workout week, including zero and holes across load changes',async()=>{
+  const book=await weightCrew(),{send,x,host}=book;
+  const start=beginHybrid(host,0,2);
+  logReps(host,'b',[0]);skip(host,'b');logReps(host,'b',[9]);start.sw[x].b[2]=105;
+  await host.A.finish();
+  const b=phone(send,{confirm:()=>true});
+  await pairPhone(b,'b',historyCode(book,'b'));
+  b.A.pickG({id:host.grp().id});b.U.week=3;b.U.workout=b.gWorkouts()[0].id;b.U.present=['b'];b.A.start();
+  for(let j=0;j<3;j++)b.A.set({pid:'b',j});
+  assert.deepEqual(Array.from(b.S.session.sets[x].b),[0,8,9]);
+  assert.equal(b.S.weights.b[x],115);
+  assert.ok(!b.S.queue.length);
+});
+
+test('Previous reps prefill the linked editor by training day, including a different most recent session',async()=>{
+  const {host,send,x}=await weightCrew();
+  const previous=beginHybrid(host,0,2);
+  logReps(host,'b',[10,9,8]);previous.sw[x].b[1]=110;
+  await host.A.finish();
+  host.S.history.unshift({date:host.today(),name:'Wk 2 · Friday',rows:[
+    {pid:'b',exerciseId:x,weight:100,unit:'lb',sets:[6],hybrid:{week:2,day:'Friday'}}]});
+  beginHybrid(host,0,3);await host.A.startBar();
+  const guest=phone(send,{confirm:()=>true});
+  await guest.sync();guest.A.phoneLifter({id:'b'});
+  guest.fields['#barJoin'].value=host.S.session.link.codes[1];
+  await guest.A.joinBar();
+  assert.match(guest.vSession(),/Last time<\/b> 100 lb × 6/);
+  guest.A.set({pid:'b',j:0});
+  assert.equal(guest.U.reps.val,10);
+  assert.equal(guest.S.session.sets[x].b.length,0);
+  guest.fields['#rIn'].value='7';await guest.A.rDone();
+  await host.A.sync();assert.equal(host.S.session.sets[x].b[0],7);
+  await linkedReps(host,'a',0,8);await guest.A.sync();
+  guest.A.set({pid:'b',j:1});assert.equal(guest.U.reps.val,9);
+  guest.A.rClose();assert.equal(guest.S.session.sets[x].b.length,1);
+});
+
+test('Live view keeps one-phone workouts local and older deployments can still use invitations',async()=>{
+  const book=await weightCrew(),{host,send,x}=book;
+  const b=phone(send,{confirm:()=>true});
+  await pairPhone(b,'b',historyCode(book,'b'));
+  host.A.phoneLifter({id:'a'});
+  const s=beginHybrid(host,0,2);await host.A.soloBar();
+  logReps(host,'b',[9]);
+  await b.A.sync();assert.ok(!b.U.watch);assert.ok(!book.tabs.Log);
+  assert.match(host.vSession(),/Sets stay here until Finish/);
+  assert.equal(s.sets[x].b[0],9);
+  await host.A.finish();await b.A.sync();
+  assert.equal(b.historyFor().length,1);
+  const old=phone(d=>{
+    if(d?.action==='liveViewV1')throw Error('unexpected live view');
+    const r=send(d);delete r.liveView;return r;
+  },{confirm:()=>true});
+  await old.sync();old.A.pickG({id:host.grp().id});
+  old.S.tab='settings';assert.match(old.V.settings(),/deployment for live viewing/);
+  beginHybrid(old,0,3);await old.A.startBar();
+  assert.ok(old.S.session.link.host);
+  await b.A.sync();assert.ok(!b.U.watch);
+  b.fields['#barJoin'].value=old.S.session.link.codes[1];
+  await b.A.joinBar();assert.equal(b.S.session.link.me,'b');
+  b.A.set({pid:'b',j:0});
+  assert.equal(b.U.reps.val,9);
 });

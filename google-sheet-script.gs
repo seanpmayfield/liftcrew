@@ -41,7 +41,7 @@ function storedConfig_() {
   if (last > 1) {
     config = sh.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]).slice(1)).join('');
   }
-  return { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, sheetWeights: 1, weekPlan: 1, personalLog: 1, ts, config };
+  return { ok: true, version: 2, setControls: true, weeks: true, workoutTools: 1, sheetWeights: 1, weekPlan: 1, personalLog: 1, liveView: 1, ts, config };
 }
 
 function readConfig_() {
@@ -64,6 +64,7 @@ function doPost(e) {
     d=JSON.parse(e.postData.contents);
     // A poll only reads one atomic Script Properties value. Writes still take the lock.
     if (d?.action==='sharedBar' && d.op==='read') return out_(sharedBar_(d));
+    if (d?.action==='liveViewV1') return out_(watchWorkout_(d));
   } catch (err) { return out_({ok:false,error:String(err)}); }
   return locked_(() => {
     if (d.action === 'historyV1') return historyPage_(d);
@@ -258,14 +259,30 @@ function resetHistoryCodes() {
   showHistoryCodes();
 }
 
+function hasHistoryCode_(pid,code) {
+  return typeof pid==='string' && /^[a-z0-9_]+$/i.test(pid) &&
+    typeof code==='string' && !!code && code===PropertiesService.getScriptProperties().getProperty(historyKey_(pid));
+}
+
+// A paired participant can watch an explicitly linked workout without
+// receiving the host key, an invitation, past performance or write access.
+function watchWorkout_({pid,code,baseTs}) {
+  if (!hasHistoryCode_(pid,code)) return {ok:false,historyDenied:true,error:'Check your history code.'};
+  const room=JSON.parse(PropertiesService.getScriptProperties().getProperty('liftcrew.rotation.v1')||'null');
+  const b=room?.board;
+  if (!b?.liveView || b.closed || Date.now()>=room.until || b.ts!==baseTs || !b.present.includes(pid))
+    return {ok:true,live:null};
+  const move=b.moves.find(m=>m.id===b.cur);
+  return {ok:true,live:{workout:b.workout,week:b.week,exercise:b.cur,omitted:!!move.omitted,
+    rows:b.present.map((id,i)=>({id,sets:move.sets[i].map(([n,w])=>[n,w])}))}};
+}
+
 // Read only the selected lifter's completed rows. Log IDs have been
 // session-exercise-lifter[-segment] since the first release. A name alone
 // cannot identify the owner of a historical row after a rename.
 function historyPage_(request) {
   const book=SpreadsheetApp.getActiveSpreadsheet(), {pid,baseTs,after=0}=request;
-  if (typeof pid!=='string' || !/^[a-z0-9_]+$/i.test(pid) ||
-      typeof request.code!=='string' || !request.code ||
-      request.code!==PropertiesService.getScriptProperties().getProperty(historyKey_(pid)))
+  if (!hasHistoryCode_(pid,request.code))
     return {ok:false,historyDenied:true,error:'Check the private code for this lifter.'};
   if (!book.getSheetByName(CFG)) throw Error('Sync the crew first.');
   const saved=storedConfig_(), config=saved.config && JSON.parse(saved.config);
@@ -278,6 +295,7 @@ function historyPage_(request) {
   // Pin a high-water mark across pages. A shortened Log needs a fresh read.
   const start=after>end?0:after, next=Math.min(end,start+500);
   const result={ok:true,pid,ts:baseTs,start,next,end,rows:[]};
+  if (next===end && request.liveView===1) result.live=watchWorkout_(request).live;
   if (next===start) return result;
   const width=Math.min(sheet.getLastColumn(),508);
   const head=sheet.getRange(1,1,1,width).getValues()[0];
@@ -879,6 +897,7 @@ function sharedBar_(d) {
     const board={revision:1,ts:cfg.ts,group:g.id,workout:w.id,week:d.week,date:d.date,
       present:ids,cur:d.cur,moves,closed:false};
     if (edits) board.weekPlan=1;
+    if (d.liveView===1) board.liveView=1;
     const codes=ids.map(()=>Utilities.getUuid().replace(/-/g,'').slice(0,12).toUpperCase());
     // Older hosts cannot distinguish skipped turns from completed sets.
     if (d.setControls===true) board.setControls=true;

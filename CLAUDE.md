@@ -137,6 +137,8 @@ Hybrid sessions snapshot targets, presets, week and training day. `hybridLoad()`
 - Finish groups consecutive completed sets at the same load by person and exercise. It adds the workout to `history` and appends rows to `queue` on the host only. A gap before a completed set adds zero-based `slots` to each segment. `setSlots_()` restores the positions in Log and Week tabs. Hold those segments locally until `readConfig_()` advertises `setControls`.
 - `lastResult()` matches completed rows by lifter and exercise IDs, falling back to names in older logs. Guest summaries in `S.lastLinked` stay local. A guest who leaves after skipping the rest retains only their own confirmed sets. A guest who sees the rotation close can retain all confirmed sets.
 
+`startingReps()` uses `lastResult()` with the previous program week and matching training day. Preserve zero-based set slots across skips and load changes. Use the recorded Hybrid week and day or recover them from the workout name on a downloaded Log row. Use the normal plan default for missing positions. Keep the regular Last time display chronological, including twice-weekly lifts. The default only supplies an empty circle, one-tap entry or an unsaved linked editor. Keep `factor()`, `earned()`, target ranges and deload calculations independent.
+
 ### Additional group
 
 `addGirls()` creates a single empty group on explicit setup. Preserve the original group when the user previously had no groups. The `girls` flag scopes the roster and workout editors. Keep the global exercise catalog and the standard group membership controls.
@@ -165,6 +167,10 @@ Enable `skip` and `correct` only when the host and deployment both support `boar
 
 `barRequest()` polls while the workout is visible and the user is not editing. Writes require the current revision, except for entering an untouched starting weight before anyone logs a set. Verify turn order on the server, including reversed ties on plated exercises. The host controls exercise selection and closes the rotation before using the normal Finish path. A stale Finish refreshes the board for review. Explicit offline fallback retains the host's last confirmed snapshot and retries `retire` with the old host key during sync. A late retirement must never close a different workout.
 
+When a current host taps Link phones, the board advertises `liveView`. A paired participant can see the current exercise and confirmed sets via the last page of `historyV1`, then `liveViewV1`. Verify the personal code, matching setup revision, open rotation, expiry and participant ID. Return only the current exercise, workout, week and each lifter’s confirmed reps and weights. Keep the preview in `U.watch`. A history code cannot write to the board or retrieve invitation codes. Guests who join with their own workout invitation use the existing revision-checked rotation.
+
+`A.sync()` refreshes an active linked rotation as well as crew sync. `pollBar()` updates Today, Log and Settings and skips editing, hidden pages and overlapping reads. On closure, discard the preview and refresh personal history. A one-phone session stays local until Finish.
+
 ### Workout controls and diagnostics
 
 `manageExercise()` limits group changes to the host or single phone. `omitExercise()` marks an exercise skipped without erasing sets. `replaceExercise()` swaps an unlogged move for today and records its original ID. `acceptBoard()` rebuilds the linked lineup, including replacement targets. The workbook matches `plannedExercise` to the original row and labels the actual movement. Hold replacement rows on the phone until the script supports them.
@@ -185,7 +191,7 @@ The app talks to an Apps Script web app whose URL the user pastes into Settings.
 
 ### Personal workout history
 
-`personalLog: 1` advertises `POST {action:'historyV1', pid, code, baseTs, after, end}`. The bound spreadsheet menu creates per-lifter codes in Script Properties. Keep them out of GET, URLs, setup, entries, diagnostics and linked workouts. Spreadsheet editors can view or reset all codes. These codes gate the new history reader only. Public setup and upload behavior are unchanged.
+`personalLog: 1` advertises `POST {action:'historyV1', pid, code, baseTs, after, end}`. The bound spreadsheet menu creates per-lifter codes in Script Properties. Keep them out of GET, URLs, setup, entries, diagnostics and linked workouts. Spreadsheet editors can view or reset all codes. These codes allow personal Log reads and watching a linked session that includes that lifter. Public setup and upload behavior are unchanged.
 
 `historyPage_` checks the code, roster and revision under the script lock. It reads at most 500 data rows from Log per request. The stable `session-exercise-lifter[-segment]` ID selects the lifter even after a rename. Never use a name to authorize reads. The first response fixes the end of the scan. Move the cursor past every row scanned, including pages with no matches. Keep the sheet time zone, zero reps and skipped set positions.
 

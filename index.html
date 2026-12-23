@@ -81,6 +81,10 @@ svg.bar{width:100%;height:auto;display:block;margin:8px 0 4px}
 .btn.exerciseBtn{font-size:15px;padding:10px;min-height:44px;margin-bottom:12px}
 .preflight,.liveRow{margin:10px 0}
 .liveRow{border-top:1px solid var(--line);padding-top:8px;margin-bottom:0}
+.liveWorkout{border-color:var(--acc);overflow-wrap:anywhere}
+.liveWorkout .liveSet{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:9px 0;font-size:14px}
+.liveSet span{text-align:right;color:var(--tx);font-variant-numeric:tabular-nums}
+.liveWorkout .btn.sm{min-height:44px}
 .notice,.checkDetails{border-left:3px solid #ffb84d;margin:12px 0;padding:5px 10px;color:#ffdfa7;overflow-wrap:anywhere}
 .notice button{margin-top:8px}
 .reportButton{display:block;min-height:44px;margin:12px auto 0;color:#b9c2ce;font-size:14px;text-decoration:underline;text-underline-offset:4px}
@@ -187,7 +191,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>String(+(+n||0).toFixed(2));
 const uid=()=>Math.random().toString(36).slice(2,9);
-const APP_VERSION='8.4';
+const APP_VERSION='8.5';
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const PLATES={lb:[[45,8],[35,2],[25,4],[10,4],[5,4],[2.5,2]],kg:[[25,2],[20,6],[15,2],[10,4],[5,4],[2.5,2],[1.25,2]]};
 const BAR={lb:45,kg:20};
@@ -1932,6 +1936,7 @@ function vStart(){
   return `<h1>Barbell Math</h1>
   <button class="phoneName" data-act="thisPhone"><span class="sm mut">This phone</span>
     <span class="grow">${esc(me?P(me)?.name||'Lifter missing':'Shared')}</span><span class="action">${me&&P(me)?'Change':'Choose your name'} ›</span></button>
+  ${watching()?liveCard():''}
   ${G.length>1?`<h2 class="groupTitle">Group</h2><div class="chips">${G.map(x=>`<button class="chip ${x===g?'on':''}" data-act="pickG" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><div style="height:12px"></div>`:''}
   ${outsideProgram()?`<div class="card"><div class="row"><div class="grow"><div class="b">${outsideProgram()<0?'Program starts '+dayName(g.start,{month:'short',day:'numeric'}):'Program ended '+dayName(isoDay(new Date(Date.parse(g.start)+(gProgram().weeks.length*7-1)*864e5)),{month:'short',day:'numeric'})}</div><div class="sm mut">No program week applies today. Pick any workout to train anyway.</div></div><button class="btn sm ghost" data-act="week" data-d="0">View weeks</button></div></div>`:''}
   ${pw?`<div class="card"><div class="row"><button class="x" data-act="week" data-d="-1">‹</button><div class="grow" style="text-align:center" data-act="weekNow"><div class="b">Week ${wk()} of ${gProgram().weeks.length}${U.week?' <span class="mut sm">(viewing)</span>':''}</div><div class="sm mut">${esc([pw.phase,pw.note,pw.pct?pw.pct+'% of 1-rep max':''].filter(Boolean).join(' · '))}</div>${U.week?'<div class="sm" style="color:var(--acc)">Tap to return to the current week</div>':''}</div><button class="x" data-act="week" data-d="1">›</button></div></div>`:''}
@@ -1945,7 +1950,7 @@ function vStart(){
   ${S.settings.syncUrl&&hybridGroup()?`<div class="preflight">
     <div class="row"><div class="grow sm" role="status">${esc(U.linkIssue||U.sync||'Check crew sync before linking phones.')}</div>
     <button class="btn sm ghost" data-act="sync">Check sync</button></div>${connectionNote()}</div>`:''}
-  ${S.settings.syncUrl&&hybridGroup()?`<details class="card" style="margin-top:12px"><summary>Join a shared workout</summary>
+  ${S.settings.syncUrl&&hybridGroup()?`<details id="joinPanel" class="card" style="margin-top:12px" ${U.showJoin||U.joinCode?'open':''}><summary>Join a shared workout</summary>
     <label class="f" for="barJoin">Your code from the host phone</label>
     <div class="row"><input id="barJoin" class="grow" maxlength="18" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(U.joinCode||'')}" placeholder="12-character code">
     <button class="btn sm" data-act="joinBar">Join</button></div></details>`:''}`;
@@ -2004,7 +2009,7 @@ function personalLog(pid=S.phoneLifter){
   return pid&&pid===S.phoneLifter&&P(pid)&&log?.pid===pid&&log.url===S.settings.syncUrl?log:null;
 }
 function forgetHistory(){
-  delete S.personalLog;U.logNotice='';
+  delete S.personalLog;U.logNotice='';U.watch=null;
 }
 // A read-only view. Only locally finished workouts can enter the upload or
 // weekly retry paths. Match full row IDs, not dates or exercise names.
@@ -2032,30 +2037,63 @@ function historyFor(pid=S.phoneLifter){
   return [...local.values()].sort((a,b)=>b.date.localeCompare(a.date)||(b.order??sheet.length)-(a.order??sheet.length));
 }
 
-// Reconstruct the last actual sets, including rows split by weight changes.
-// A linked guest keeps a summary locally without creating another upload.
-function lastResult(ex,pid,includeDownloads=true){
-  const s=S.session,remote=s?.previous?.[s.ex.indexOf(ex.id)]?.[s.present.indexOf(pid)];
+// Older Log rows store the program week and training day in the workout
+// title. Use the planned day even when the crew trained on a different date.
+function resultWeek(row){
+  if(row.hybrid)return {week:row.hybrid.week,day:row.hybrid.day};
+  const m=/^(?:Wk|Week)\s+(\d{1,2})\s*[·:–—-]?\s*([a-z]+)/i.exec(row.workout);
+  return m?{week:+m[1],day:m[2]}:{};
+}
+// Last time is the latest performance. Rep defaults use the previous
+// program week and the same training day, even for a twice-weekly lift.
+function lastResult(ex,pid,includeDownloads=true,prior=false){
+  const s=S.session,shared=s?.previous?.[s.ex.indexOf(ex.id)]?.[s.present.indexOf(pid)];
+  if(prior&&(!s?.hybrid||!(s.week>1)||!s.day))return;
+  const fits=h=>!prior||h?.week===s.week-1&&h.day===s.day;
+  const remote=prior&&shared?.prior?shared.prior:shared;
   let latest=S.lastLinked?.[ex.id]?.[pid];
+  if(!fits(latest))latest=undefined;
   const newer=h=>!latest||h.date>latest.date||h.date===latest.date&&(h.savedAt||0)>=(latest.savedAt||0);
-  if(remote?.date&&Array.isArray(remote.sets)&&newer(remote))latest=remote;
+  if(remote?.date&&Array.isArray(remote.sets)&&fits(remote)&&newer(remote))latest=remote;
   for(const h of includeDownloads&&personalLog(pid)?historyFor(pid):S.history){
     const matches=(h.rows||[]).filter(r=>r.pid!=null?r.pid===pid&&r.exerciseId===ex.id:
       r.person===P(pid)?.name&&r.exercise===ex.name);
     if(!matches.length)continue;
-    const sets=matches.flatMap(r=>r.sets.filter(Number.isInteger).map(n=>[r.weight,n]));
-    if(sets.length&&newer(h))latest={date:h.date,savedAt:h.savedAt,unit:matches[0].unit,sets};
+    const period=resultWeek(matches[0]);
+    if(!fits(period))continue;
+    const sets=[],slots=[];
+    for(const r of matches)r.sets.forEach((n,j)=>{
+      if(!Number.isInteger(n))return;
+      slots.push(r.slots?.[j]??sets.length);
+      sets.push([r.weight,n]);
+    });
+    if(sets.length&&newer(h))latest={date:h.date,savedAt:h.savedAt,unit:matches[0].unit,sets,...period,
+      ...(slots.some((n,i)=>n!==i)?{slots}:{})};
     if(sets.length)break;
   }
   return latest;
 }
+function hostResult(ex,pid){
+  const last=lastResult(ex,pid,false);
+  if(!last||last.week===S.session.week-1&&last.day===S.session.day)return last;
+  const prior=lastResult(ex,pid,false,true);
+  return prior?{...last,prior}:last;
+}
+function startingReps(ex,pid){
+  const previous=lastResult(ex,pid,true,true);
+  return Array.from({length:ex.sets},(_,j)=>{
+    const i=previous?.slots?previous.slots.indexOf(j):j;
+    const n=previous?.sets[i]?.[1];
+    return Number.isInteger(n)&&n>=0&&n<=999?n:tapReps(ex);
+  });
+}
 function keepLinkedResults(s,people){
   for(const id of s.ex)for(const pid of people){
-    const sets=[];
+    const sets=[],slots=[];
     (s.sets[id]?.[pid]||[]).forEach((n,j)=>{
-      if(n!==null)sets.push([s.sw[id][pid][j],n]);
+      if(n!==null){sets.push([s.sw[id][pid][j],n]);slots.push(j)}
     });
-    if(sets.length)((S.lastLinked??={})[id]??={})[pid]={date:s.date,savedAt:Date.now(),unit:unit(),sets};
+    if(sets.length)((S.lastLinked??={})[id]??={})[pid]={date:s.date,savedAt:Date.now(),unit:unit(),sets,slots,week:s.week,day:s.day};
   }
 }
 function progressText(ex,pid){
@@ -2070,20 +2108,21 @@ function progressText(ex,pid){
 // The host owns Finish and the normal offline log queue. Never put a role
 // code, live set or session in cfg(). Linked weight edits stay local until Finish.
 function barPanel(s){
-  if(s.onePhone)return '<div class="tag phoneMode">One phone · logging for everyone until Finish</div>';
+  if(s.onePhone)return '<div class="tag phoneMode">One phone · logging for everyone until Finish</div><p class="phoneNote">Sets stay here until Finish. Use Link phones before the first set to share live.</p>';
   if(!s.hybrid||!s.week||s.present.length<2)return '';
   const link=s.link;
   if(!link){
+    const viewers=U.service?.liveView?' Selected lifters with personal history connected can watch the current exercise.':'';
     const help=U.linkIssue?`<div class="notice sm">${esc(U.linkIssue)}
       ${untouched(s)&&U.conflict==null?'<button class="btn sm ghost" data-act="backToSetup">Back to Today and sync</button>':''}</div>`:'';
     if(waitingToLink(s))return `<div class="card">
       <div class="row"><button class="btn grow" data-act="startBar" ${S.settings.syncUrl?'':'disabled'}>${U.barSending?'Connecting…':'Link phones'}</button>
       <button class="btn sm ghost" data-act="soloBar">One phone</button></div>
-      <p class="phoneNote">Link phones to enter your own sets. Choose One phone only if you’re logging for everyone.</p>${help}</div>`;
+      <p class="phoneNote">Link phones for live updates.${viewers} One phone keeps the sets here until Finish.</p>${help}</div>`;
     if(!S.settings.syncUrl)return '';
     const started=!beforeFirstSet(s);
-    return started?'':`<button class="btn sm ghost" data-act="startBar">${U.barSending?'Connecting…':'Link phones'}</button>
-      <span class="sm mut">Optional · start before the first set</span>${help}`;
+    return started?'<p class="phoneNote">This workout is on one phone. Sets sync after Finish.</p>':`<button class="btn sm ghost" data-act="startBar">${U.barSending?'Connecting…':'Link phones'}</button>
+      <span class="sm mut">Start before the first set.${viewers}</span>${help}`;
   }
   const status=link.closed?'Rotation ended. Finish to save.':U.barSending?'Saving…':U.barError||'Linked · '+(link.host?'Host phone':P(link.me).name);
   return `<div class="card" style="padding:10px 12px;margin-bottom:8px"><div class="row">
@@ -2105,7 +2144,7 @@ function editing(){
   return U.sheet||U.reps||U.skip||U.exercise||U.report||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName);
 }
 function barSoft(){
-  if(!editing()&&S.tab==='today')render();
+  if(!editing()&&['today','history','settings'].includes(S.tab))render();
 }
 function barKey(){
   const bytes=window.crypto.getRandomValues(new Uint8Array(16));
@@ -2197,8 +2236,9 @@ async function openBar(join){
     else{
       if(!s.pendingHost){s.pendingHost=barKey();save()}
       body={key:s.pendingHost,op:'start',ts:S.cfgTs,group:s.groupId,workout:s.workoutId,setControls:true,
+        liveView:U.service?.liveView?1:0,
         // A private download is for this phone only. Keep the existing host summaries.
-        previous:s.ex.map(id=>s.present.map(pid=>lastResult(E(id),pid,false))),
+        previous:s.ex.map(id=>s.present.map(pid=>hostResult(E(id),pid))),
         week:s.week,date:s.date,present:s.present,ex:s.ex,cur:s.cur,
         weights:s.ex.map(id=>s.present.map(pid=>E(id).nw?0:activeWeight(pid,id)))};
     }
@@ -2212,8 +2252,8 @@ async function openBar(join){
     const live=join?boardSession(b):s;
     if(join&&Array.isArray(result.previous))live.previous=result.previous;
     live.link={host:!join,key:body.key,me:b.present[result.seat],codes:result.codes};
-    delete live.pendingHost;delete U.joinCode;U.linkIssue='';U.lastLive=Date.now();U.barOffline=false;U.pollFailures=0;
-    S.session=live;S.tab='today';U.codes=!join;
+    delete live.pendingHost;delete U.joinCode;U.showJoin=false;U.linkIssue='';U.lastLive=Date.now();U.barOffline=false;U.pollFailures=0;
+    S.session=live;S.tab='today';U.codes=!join;U.watch=null;
     acceptBoard(live,b);
   }catch(e){
     U.linkIssue='Could not link phones. '+(U.service&&!U.service.controls&&U.conflict==null?
@@ -2269,9 +2309,41 @@ function liveStatus(){
   if(!U.lastLive)return 'Checking for updates…';
   return 'Last checked '+new Date(U.lastLive).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
 }
+function watching(){
+  const watch=U.watch;
+  return !S.session&&watch&&watch.log===personalLog()&&watch.ts===S.cfgTs&&U.conflict==null&&
+    !S.cfgDirty&&!S.needInit&&watch;
+}
+// Read-only previews stay in memory. A sync, a new session or a change
+// of lifter/URL invalidates an outstanding reply.
+function updateWatch(log,live){
+  const changed=!!U.watch?.paused||JSON.stringify(U.watch?.live||null)!==JSON.stringify(live||null);
+  U.watch=live?{log,ts:S.cfgTs,live}:null;
+  return changed;
+}
+async function pollWatch(watch){
+  if(U.watchPolling||busy||!['today','history','settings'].includes(S.tab))return;
+  U.watchPolling=true;U.pollAt=Date.now();
+  const {pid,code}=watch.log;
+  try{
+    const r=await call({action:'liveViewV1',pid,code,baseTs:watch.ts});
+    if(watch!==watching()||editing())return;
+    U.pollFailures=0;
+    if(updateWatch(watch.log,r.live))barSoft();
+    if(!r.live){sync();later()}
+  }catch(e){
+    if(watch!==watching())return;
+    if(e.historyDenied){forgetHistory();U.logNotice='Check your name and ask for your current history code.';save()}
+    else{watch.paused=true;U.pollFailures=Math.min(3,(U.pollFailures||0)+1)}
+    barSoft();
+  }finally{U.watchPolling=false}
+}
 function pollBar(){
-  if(!S.session?.link||S.session.link.closed||document.hidden||U.barSending||U.barPolling||editing())return;
-  U.pollAt=Date.now();return barRequest();
+  if(document.hidden||U.barSending||editing())return;
+  if(watching())return pollWatch(U.watch);
+  if(!S.session?.link||S.session.link.closed)return;
+  if(U.barPolling)return U.liveRead;
+  U.pollAt=Date.now();return U.liveRead=barRequest();
 }
 // Visible linked workouts check every two seconds. Back off on failure.
 setInterval(()=>{if(Date.now()-(U.pollAt||0)>=2000*2**(U.pollFailures||0))pollBar()},1000);
@@ -2303,7 +2375,7 @@ function linkedSet(s,ex,pid,j){
     if(ex.pl&&!ex.nw&&rows.some(r=>!r.w&&s.sets[ex.id][r.pid].length===min))return alert('Set each lifter’s weight for this round first.');
     if(rows.find(r=>s.sets[ex.id][r.pid].length===min)?.pid!==pid)return alert('Wait for the current lifter to finish.');
   }
-  U.reps={pid,j,val:a[j]??tapReps(ex),newSet:j===a.length};
+  U.reps={pid,j,val:a[j]??startingReps(ex,pid)[j],newSet:j===a.length};
   render();
 }
 function sendReps(s,rp,reps,correction){
@@ -2492,16 +2564,16 @@ function vSession(){
   ${s.original?.[ex.id]&&s.original[ex.id]!==ex.id?`<p class="sm">Today in place of ${esc(E(s.original[ex.id])?.name)}</p>`:''}
   ${s.omitted?.[ex.id]?`<div class="hero">${esc(ex.name)} skipped today. Completed sets stay saved.</div>`:sessionDemo(ex,rows,hi,sets,barPic)+hero}
   <h2>${ex.nw?'Rotation':'Rotation, heaviest first'}</h2>${list}${tp}
-  <p class="mut sm" style="text-align:center">${s.link?'Tap your next circle to enter reps. The host switches exercises and finishes for everyone.':'Tap a circle to log the planned reps. Tap again to enter the actual reps. Tap a weight to change it.'}</p>`;
+  <p class="mut sm" style="text-align:center">${s.hybrid&&s.week>1?'Empty circles start with last week’s reps when available. ':''}${s.link?'Tap your next circle to enter reps. The host switches exercises and finishes for everyone.':'Tap a circle to log the shown reps. Tap again to edit them. Tap a weight to change it.'}</p>`;
 }
 function bubbles(r,ex,sets){
-  const a=sets[r.pid]||[];let h='';
+  const a=sets[r.pid]||[],planned=startingReps(ex,r.pid);let h='';
   for(let j=0;j<ex.sets;j++){const v=a[j];
     if(v===null){
       h+=`<button class="set skipped" aria-label="Undo skipped set ${j+1}" data-act="set" data-pid="${r.pid}" data-j="${j}">–</button>`;
       continue;
     }
-    h+=`<button class="set ${v==null?(j===a.length?'next':''):(v<ex.reps?'low':'ok')}" style="${v!=null&&(ex.top>ex.reps?v>=ex.top:v>ex.reps)?'box-shadow:0 0 0 3px #fff inset':''}" data-act="set" data-pid="${r.pid}" data-j="${j}">${v==null?tapReps(ex):v}</button>`}
+    h+=`<button class="set ${v==null?(j===a.length?'next':''):(v<ex.reps?'low':'ok')}" style="${v!=null&&(ex.top>ex.reps?v>=ex.top:v>ex.reps)?'box-shadow:0 0 0 3px #fff inset':''}" data-act="set" data-pid="${r.pid}" data-j="${j}">${v??planned[j]}</button>`}
   return h;
 }
 V.people=()=>`<h1>Crew</h1>
@@ -2822,7 +2894,8 @@ function connectionNote(){
   const weights=U.service.issue?'':U.service.sheetWeights?'Two-way Weights sync on.':
     S.tab==='settings'?'Update the existing Apps Script deployment before editing the Weights tab.':'';
   const plan=S.tab==='settings'&&U.service.weekPlan?' Weekly plan editing on.':'';
-  const history=S.tab==='settings'&&U.service.personalLog?' Personal history available.':'';
+  const history=S.tab==='settings'&&U.service.personalLog?' Personal history available.'+
+    (U.service.liveView?' Live viewing available.':' Update the existing Apps Script deployment for live viewing.'):'';
   return `<p class="sm mut">${name}Linking, weekly retry and entry tracking available. ${weights}${plan}${history}</p>`;
 }
 function restoreCard(){
@@ -2838,6 +2911,31 @@ function restoreCard(){
     <button class="btn ghost" data-act="cancelRestore">Cancel</button>
   </div>`;
 }
+// This card is a view of confirmed live sets only. It never creates a
+// history item, queues an upload or changes the active lifter.
+function liveCard(){
+  const s=S.session,watch=watching(),live=watch?.live;
+  if(!live&&(!s?.link||s.link.closed)){
+    if(s)return '<p class="phoneNote">This workout is on this phone. Other phones get the results after Finish.</p>';
+    return S.settings.syncUrl&&hybridGroup()?`<div class="card"><b>No live workout joined</b>
+      <p class="phoneNote">Ask the host to tap Link phones before the first set.${personalLog()?.ready&&U.service?.liveView?' Then tap Sync now to watch, or join to log your sets.':''}</p>
+      <button class="btn ghost" style="margin-top:10px" data-act="showJoin">Join with a workout code</button></div>`:'';
+  }
+  const ex=live?E(live.exercise):sessionEx(s.cur);
+  const name=live?'Wk '+live.week+' · '+(S.workouts.find(w=>w.id===live.workout)?.name||'Shared workout'):s.name;
+  const rows=live?live.rows:s.present.map(id=>({id,sets:s.sets[s.cur][id].map((n,j)=>[n,s.sw[s.cur][id][j]])}));
+  const omitted=live?live.omitted:s.omitted?.[s.cur];
+  return `<div class="card liveWorkout">
+    <div class="row"><div class="grow"><div class="tag">Live workout${live?' · Watching':''}</div><b>${esc(name)}</b></div>
+      ${live?'':'<button class="btn sm ghost" data-act="tab" data-t="today">View Today</button>'}</div>
+    <div class="liveRow"><b>${esc(ex?.name)}${omitted?' · skipped':''}</b></div>
+    ${rows.map(({id,sets})=>{
+      const text=sets.map(([n,w])=>n===null?'Skipped':ex?.nw?n+' reps':fmt(w)+' '+unit()+' × '+n);
+      return `<div class="liveSet"><b>${esc(P(id)?.name)}</b><span>${esc(text.join(' · ')||'Waiting')}</span></div>`;
+    }).join('')}
+    <div class="sm mut" role="status" id="liveState">${live?watch.paused?'Updates paused · retrying':'View only · updates automatically':esc(U.barError||liveStatus())}</div>
+    ${live?'<button class="btn ghost" style="margin-top:10px" data-act="showJoin">Join to log my sets</button>':'<p class="phoneNote">The host saves the workout to Log at Finish.</p>'}</div>`;
+}
 function syncCard(){
   const enabled=!!S.settings.syncUrl,n=S.queue.length;
   const restore=restoreCard();
@@ -2850,7 +2948,7 @@ function syncCard(){
     ${S.entryQueue?.length?`<p class="sm">${S.entryQueue.length} entry details saved here, waiting to sync.</p>`:''}
     ${restore}
     ${!restore&&!U.repairing&&S.weekNotice&&S.weekNotice!==U.repairMessage?`<div class="sm notice" role="status">${S.weekNotice===oldWeekNotice&&U.service?.tools?'An earlier upload reached Log without confirming the weekly tab. In Log, choose the workout and tap Retry weekly tab.':esc(S.weekNotice)} <button class="btn sm ghost" data-act="dismissWeek">Dismiss</button></div>`:''}
-    ${U.repairMessage?`<p role="status" class="sm">${esc(U.repairMessage)}</p>`:''}</div>`;
+    ${U.repairMessage?`<p role="status" class="sm">${esc(U.repairMessage)}</p>`:''}</div>${liveCard()}`;
 }
 // The deployed v8 script gives this exact response only for a missing/empty
 // Log when sent a nonempty array. A mismatch, timeout or other error must
@@ -3149,6 +3247,12 @@ const A={
   hybrid:installHybrid,
   startBar(){return openBar(false)},
   refreshBar:pollBar,
+  showJoin(){
+    if(S.session)return;
+    U.showJoin=true;A.tab({t:'today'});
+    $('#joinPanel')?.scrollIntoView?.({block:'center'});
+    $('#barJoin')?.focus?.();
+  },
   joinBar(){return openBar(true)},
   codes(){U.codes=!U.codes;render()},
   soloBar:onePhone,
@@ -3198,12 +3302,14 @@ const A={
     const i=U.present.indexOf(d.id);i<0?U.present.push(d.id):U.present.splice(i,1);render()},
   start(){const w=S.workouts.find(x=>x.id===U.workout);if(!w)return;
     if(S.session||!U.present?.length)return;
+    if(watching()&&!confirm('Start a separate workout? To enter sets with the crew, cancel and tap Join to log my sets.'))return;
     if(S.phoneLifter&&(!gPeople().some(p=>p.id===S.phoneLifter)||!U.present.includes(S.phoneLifter)||(U.present.length>1&&!canLinkHere())))
       return alert('Check your name and group before starting.');
     const pw=pweek(),plan=U.week?null:datedPlan(today());
     const ids=plan?.workout?.id===w.id?plan.ids:weeklyIds(pw,w);
     if(!ids.length)return alert('Add exercises to this workout in Plan first.');
     if(new Set(ids).size!==ids.length)return alert('Check the weekly plan for duplicate exercises before starting.');
+    U.watch=null;
     S.session={id:uid(),date:today(),name:(pw?'Wk '+wk()+' · ':'')+w.name,note:pw?pw.phase+' · '+pw.note:'',present:U.present.slice(),ex:ids,cur:ids[0],sets:{},sw:{},ov:{},msg:{},
       ...loadPlan(pw,w)};
     const s=S.session;
@@ -3258,8 +3364,9 @@ const A={
     if(j===a.length){
       if(s.hybrid&&ex.pl&&!ex.nw&&!activeWeight(d.pid,ex.id))return alert('Enter a working weight first.');
       const w=rememberLoad(s,ex,d.pid,j);
-      record(s,{op:'reps',pid:d.pid,index:j,actual:w,reps:tapReps(ex)});
-      a.push(tapReps(ex));swOf(s,ex.id,d.pid)[j]=w;U.sel=null;
+      const reps=startingReps(ex,d.pid)[j];
+      record(s,{op:'reps',pid:d.pid,index:j,actual:w,reps});
+      a.push(reps);swOf(s,ex.id,d.pid)[j]=w;U.sel=null;
       note(s,ex.id,d.pid,learn(ex,d.pid,w,a[j],s,isOv(s,ex.id,d.pid)))}
     else U.reps={pid:d.pid,j,val:a[j]};
     save();render()},
@@ -3365,7 +3472,12 @@ const A={
   delPlate(d){S.settings.plates.splice(+d.i,1);save(1);render()},
   unit(d){if(d.u===unit())return;if(!confirm('Switch to '+d.u+'? The plate list and bar weights reset to standard '+d.u+' sizes. Saved lifting weights keep their numbers.'))return;
     S.settings.unit=d.u;S.settings.plates=PLATES[d.u].map(p=>p.slice());S.exercises.forEach(e=>{if(e.pl&&e.bar>0)e.bar=BAR[d.u]});save(1);render()},
-  sync(){sync(true)},
+  async sync(){
+    // A crew setup read does not include a live rotation. Read that too,
+    // even if the setup timestamp has not changed or sync is already busy.
+    if(S.session?.link)await pollBar();
+    return sync(true);
+  },
   dismissWeek(){delete S.weekNotice;delete S.missedWeek;save();render()},
   retryWeek(d){return retryWeek(d)},
   restoreLog(){const offer=U.missingLog;if(offer)return retryWeek(offer.h,offer)},
@@ -3542,7 +3654,7 @@ async function refreshHistory(full){
   let after=full?0:log.after,end,rows;
   try{
     do{
-      const page=await call({action:'historyV1',pid,code,baseTs,after,end});
+      const page=await call({action:'historyV1',pid,code,baseTs,after,end,liveView:U.service.liveView?1:0});
       if(!current())return false;
       const {start,next}=page;
       if(page.ts!==baseTs||page.pid!==pid||!Number.isSafeInteger(page.end)||page.end<0||
@@ -3550,7 +3662,7 @@ async function refreshHistory(full){
          !Number.isSafeInteger(next)||next>page.end||next<start||next===start&&start!==page.end||
          !Array.isArray(page.rows)||page.rows.length>next-start)throw Error();
       end=page.end;
-      if(!full&&log.ready&&after===end&&!U.logNotice)return false;
+      if(!full&&log.ready&&after===end&&!U.logNotice)return updateWatch(log,page.live);
       if(!rows)rows=start?log.rows.slice():[];
       for(const r of page.rows){
         const id=typeof r.id==='string'&&r.id.match(/^([a-z0-9_]+)-([a-z0-9_]+)-([a-z0-9_]+)(?:-\d+)?$/i);
@@ -3560,6 +3672,7 @@ async function refreshHistory(full){
         rows.push(r);
       }
       after=next;
+      if(after===end)updateWatch(log,page.live);
     }while(after<end);
     // Commit the download only after all pages have passed validation.
     Object.assign(log,{rows,after,ready:true});U.logNotice='';
@@ -3599,14 +3712,15 @@ async function syncNow(show,choice,idle){
     let r=await call();
     if(!current())return;
     const legacy=r.version!==2;
-    const service={tools:!legacy&&r.workoutTools===1,controls:!!r.setControls,sheetWeights:!legacy&&r.sheetWeights===1,weekPlan:r.weekPlan===1,personalLog:!legacy&&r.personalLog===1};
+    const service={tools:!legacy&&r.workoutTools===1,controls:!!r.setControls,sheetWeights:!legacy&&r.sheetWeights===1,weekPlan:r.weekPlan===1,personalLog:!legacy&&r.personalLog===1,liveView:!legacy&&r.liveView===1};
     // An unchanged idle check should not rebuild the page or close a panel.
-    if(idle&&U.service?.sheetWeights&&service.sheetWeights&&U.service.weekPlan===service.weekPlan&&U.service.personalLog===service.personalLog&&r.ts===S.cfgTs&&!r.weightIssue&&
+    if(idle&&U.service?.sheetWeights&&service.sheetWeights&&U.service.weekPlan===service.weekPlan&&U.service.personalLog===service.personalLog&&U.service.liveView===service.liveView&&r.ts===S.cfgTs&&!r.weightIssue&&
         !U.service.issue&&!S.cfgDirty&&!S.needInit&&!S.queue.length&&!S.entryQueue?.length){
       unchanged=!await refreshHistory(false);
       return true;
     }
     U.service=service;
+    if(!service.liveView)U.watch=null;
     // Older scripts pack reps together, which would shift a set into a skipped column.
     const batch=S.queue.filter(row=>(!legacy||row.sets.length<=8)&&(!row.slots||r.setControls)&&(!row.plannedExercise||U.service.tools));
     const waiting=batch.length<S.queue.length;

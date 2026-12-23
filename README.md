@@ -114,7 +114,7 @@ LiftCrew keeps the code and downloaded workouts on this phone for offline use. *
 6. Tap **Skip…** to skip your next set, the rest of that exercise or the rest of the workout. If your current exercise is complete, use **Done early?** to skip your remaining exercises. Tap a dashed circle to undo a skip. A skipped turn leaves a blank in the sheet and prevents an automatic increase for that exercise. You can still record a genuine zero.
 7. Switch exercises with the chips at the top. **Finish** saves the workout to the Log.
 
-**Last time** uses results recorded on this phone and any previous results the host shared when you joined. It can be empty on a new phone. LiftCrew does not download the spreadsheet’s full Log.
+**Last time** uses results recorded here, your connected personal history and previous results shared by the host. A new phone can recover its own lifter’s past sets through **Log → Connect history**.
 
 ### Change today’s exercise
 
@@ -153,9 +153,20 @@ If you use crew sync, [update the existing Apps Script deployment](#updating-an-
 | Friday | Legs, starting with Hack Squat in weeks 1–6 and Leg Press in weeks 7–12 |
 | Thursday, Saturday and Sunday | Rest, with the option to train or change a date on Calendar |
 
-On one phone, a tap logs the middle of the range. Tap again to record your actual reps. **Finish** shows each earned increase before you confirm. Reach the top of the range with good form on every set at the same prescribed weight. For 3 × 6–10, 10/10/10 qualifies and 10/10/9 does not. Partial, mixed-weight, bodyweight and approximate loads earn no increase. The default step is 5 lb or 2.5 kg. Set it to 0 to disable increases.
+Starting in Week 2, each empty circle suggests the reps that lifter completed for the same exercise and set on the same training day last week. For example, 10, 9 and 8 on Monday carry over as 10, 9 and 8 on the following Monday workout, even if you do it on Tuesday. A missing or skipped set uses the middle of the planned range for that position. Week 1 uses the plan. Changing the weight keeps the reps from each set.
+
+On one phone, tap to log the displayed number. Tap again to correct it. On linked phones, review or edit the number and tap **Save reps**. Unconfirmed suggestions never count toward a weight increase.
+
+**Finish** shows each earned increase before you confirm. Reach the top of the range with good form on every set at the same prescribed weight. For 3 × 6–10, 10/10/10 qualifies and 10/10/9 does not. Partial, mixed-weight, bodyweight and approximate loads earn no increase. The default step is 5 lb or 2.5 kg. Set it to 0 to disable increases.
 
 Each lifter progresses independently on the next use of that exercise, including Cable Crunch on Monday and Friday. Hybrid PPL uses working weights and leaves 1-rep max estimates alone. Weeks 6 and 12 reduce loads by 10% by default, adjustable in Setup. Changes made in a deload workout last only for that session. Ordinary working weights resume afterward.
+
+### See sets live
+
+1. Choose only the people training with you. The host taps **Today → Start workout → Link phones** before the first set. A shared host phone can enter sets for everyone. **One phone** keeps sets local until Finish.
+2. A selected lifter with personal history connected can open **Log → Sync now** to watch the current exercise and confirmed sets. The live view also appears on **Today** and in **Settings**. Keep the app open for automatic updates.
+3. To enter your own sets, tap **Join to log my sets** and enter your 12-character workout invitation. Without personal history, use **Join with a workout code**. Only the host starts a workout. Starting separately creates an independent session.
+4. **Sync now** refreshes an already joined workout too. Completed history appears after the host taps **Finish** and uploads the results. Watching requires the updated host app and Apps Script. The invitation works independently of personal history.
 
 ### Use one bar with several phones
 
