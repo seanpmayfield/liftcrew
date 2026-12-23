@@ -59,8 +59,9 @@ class Sheet {
 function backend(lock={waitLock(){},releaseLock(){}}){
   const tabs={};
   const properties=new Map();
-  const notices=[],ui={ButtonSet:{},alert:message=>notices.push(message),
-    createMenu:name=>({addItem:(item,action)=>({addToUi:()=>{ui.menu={name,item,action}}})}),
+  const notices=[],ui={ButtonSet:{YES_NO:'yes_no'},Button:{YES:'yes'},alert:message=>{notices.push(message);return ui.answer},
+    createMenu:name=>{const items=[];return {addItem(item,action){items.push({name,item,action});return this},
+      addToUi(){ui.items=items;ui.menu=items[0]}}},
     showModalDialog:dialog=>{ui.html=dialog.html}};
   const book={getSheetByName:n=>tabs[n],insertSheet:n=>tabs[n]=new Sheet(n),
     getActiveRange:()=>ui.range,
@@ -70,9 +71,10 @@ function backend(lock={waitLock(){},releaseLock(){}}){
     HtmlService:{createHtmlOutput:html=>({html,setHeight(){return this},setWidth(){return this}})},
     LockService:{getScriptLock:()=>lock},
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>properties.get(k)||null,
+      getKeys:()=>[...properties.keys()],deleteProperty:k=>properties.delete(k),
       setProperty:(k,v)=>{assert.ok(Buffer.byteLength(v)<=9000);properties.set(k,v)}})},
     Utilities:{getUuid:()=>require('node:crypto').randomUUID(),newBlob:s=>({getBytes:()=>Buffer.from(s)}),
-      formatDate:d=>d.toISOString().slice(0,19).replace('T',' ')},
+      formatDate:(d,zone,format)=>d.toISOString().slice(0,format==='yyyy-MM-dd'?10:19).replace('T',' ')},
     ContentService:{MimeType:{},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
     Date:class extends Date {static now(){return 100}}
   });
@@ -87,7 +89,7 @@ function phone(send,{confirm,alert,stored}={}){
   const ctx=vm.createContext({
     document:{addEventListener(type,fn){if(type==='change')this.change=fn},querySelectorAll:()=>[],querySelector:s=>s==='#athleteModel'?modelScript:fields[s]||{}},
     window:{addEventListener:noop,scrollTo:noop,crypto:require('node:crypto').webcrypto},
-    confirm,alert,location:{hostname:'localhost'},navigator:{},localStorage:{getItem:()=>stored?.value,setItem:(_,v)=>{if(stored)stored.value=v}},
+    confirm,alert,location:{hostname:'localhost'},File,navigator:{},localStorage:{getItem:()=>stored?.value,setItem:(_,v)=>{if(stored)stored.value=v}},
     requestAnimationFrame:f=>ctx.frame=f,setInterval:(fn,ms)=>{if(ms===60000)ctx.minute=fn},setTimeout:noop,clearTimeout:noop,AbortController,
     fetch:async(url,options)=>{
       assert.match(url,/^mock(?:\/[a-zA-Z0-9]{6}\/exec)?$/);
@@ -96,7 +98,7 @@ function phone(send,{confirm,alert,stored}={}){
     }
   });
   vm.runInContext(app,ctx);
-  return {fields,modelScript,minute:ctx.minute,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,barRequest,reportURL,pollBar,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates})",ctx)};
+  return {fields,modelScript,navigator:ctx.navigator,minute:ctx.minute,tick:t=>ctx.frame(t),window:ctx.window,document:ctx.document,...vm.runInContext("S.settings.syncUrl='mock';S.needInit=true;({S,U,A,sync,barRequest,reportURL,pollBar,save,suggest,learn,effort,cfg,applyCfg,grp,gPeople,gWorkouts,wk,wOf,parseWeeks,wkStr,today,ANIM,animKey,animSVG,pose,demoCard,athlete3D,motionPlayer,rowsFor,demoLoad,vSession,targets,targetText,V,vStart,datedPlan,saveDay,conflictCard,outsideProgram,pweek,barSVG,slidePlates,lastResult,historyFor})",ctx)};
 }
 
 async function weightCrew(){
@@ -2607,4 +2609,245 @@ test('Linking waits for an active sync and manual refresh leaves a partially ent
   assert.equal(await p.barRequest(),false);
   p.A.closeReport();
   assert.ok(await p.A.refreshBar());
+});
+
+function historyCode(book,pid){
+  book.ctx.showHistoryCodes();
+  return book.ctx.PropertiesService.getScriptProperties().getProperty('liftcrew.history.'+pid);
+}
+async function pairPhone(p,pid,code){
+  await p.sync();
+  p.A.phoneLifter({id:pid});
+  p.S.tab='history';
+  p.fields['#historyCode']={value:code};
+  await p.A.connectHistory();
+}
+function pastSet(pid,id,exerciseId,overrides={}){
+  return {id:id+'-'+exerciseId+'-'+pid,date:'2026-03-02',workout:'Week 2 Push',exercise:'Press',person:'Example '+pid.toUpperCase(),
+    weight:87.5,unit:'lb',sets:[7,0,8],...overrides};
+}
+
+test('Personal history restores only this lifter after a group Finish, including split loads, skipped slots and Last time',async()=>{
+  const book=await weightCrew(),{host,send,tabs,x}=book;
+  addWeek(tabs,2);
+  const s=beginHybrid(host,0,2);
+  logReps(host,'a',[8,9,9]);
+  logReps(host,'b',[8]);skip(host,'b');logReps(host,'b',[7]);
+  s.sw[x].b[2]=105;
+  await host.A.finish();
+  assert.equal(host.S.queue.length,0);
+  const snapshot=JSON.stringify(tabs),code=historyCode(book,'b'),posted=[],stored={};
+  const fresh=phone(d=>{if(d)posted.push(d);return send(d)},{confirm:()=>true,stored});
+  await pairPhone(fresh,'b',code.toLowerCase().match(/.{6}/g).join('-'));
+  assert.deepEqual(posted.map(d=>d.action),['historyV1']);
+  assert.equal(fresh.S.personalLog.ready,true);
+  const [h]=fresh.historyFor();
+  assert.equal(h.id,s.id);
+  assert.equal(h.name,s.name);
+  assert.deepEqual(Array.from(h.rows,r=>[r.pid,r.weight,...r.sets,...(r.slots||[0])]),[['b',115,8,0],['b',105,7,2]]);
+  assert.match(fresh.V.history(),/Example B/);
+  assert.match(fresh.V.history(),/S3 · 7/);
+  assert.doesNotMatch(fresh.V.history(),/Example A|Example C|retryWeek|delH|historyCode/);
+  const ex=fresh.S.exercises.find(e=>e.id===x);
+  assert.deepEqual(JSON.parse(JSON.stringify(fresh.lastResult(ex,'b').sets)),[[115,8],[105,7]]);
+  assert.equal(fresh.lastResult(ex,'a'),undefined);
+  await fresh.sync(true);await fresh.minute();
+  assert.equal(fresh.historyFor().length,1);
+  assert.equal(fresh.historyFor()[0].rows.length,2);
+  assert.equal(fresh.S.history.length+fresh.S.queue.length,0);
+  assert.equal(fresh.S.weights.b[x],115);
+  assert.ok(!JSON.stringify(fresh.cfg()).includes(code)&&!fresh.V.history().includes(code));
+  assert.equal(JSON.stringify(tabs),snapshot);
+  const offline=phone(()=>{throw Error('offline')},{stored,confirm:()=>true});
+  await offline.sync();
+  assert.equal(offline.historyFor()[0].id,s.id);
+  assert.equal(offline.lastResult(ex,'b').sets[1][0],105);
+  offline.A.forgetHistory();
+  assert.equal(offline.historyFor().length,0);
+  assert.ok(!stored.value.includes(code));
+  assert.equal(JSON.stringify(tabs),snapshot);
+});
+
+test('History reads require matching private codes even for identical names, and reset revokes only those codes',async()=>{
+  const book=await weightCrew(),{ctx,send,tabs,ui,x}=book;
+  ctx.onOpen();
+  assert.deepEqual(ui.items.map(i=>i.action),['editFutureWeeks','showHistoryCodes','resetHistoryCodes']);
+  const a=historyCode(book,'a'),b=historyCode(book,'b');
+  assert.ok(a&&b&&a!==b);
+  assert.equal(historyCode(book,'a'),a);
+  const body={action:'historyV1',baseTs:send().ts,pid:'b'};
+  assert.equal(send({...body,code:a}).historyDenied,true);
+  assert.equal(send(body).historyDenied,true);
+  assert.equal(send({...body,code:b}).rows.length,0);
+  assert.ok(!tabs.Log);
+  send({action:'logV2',rows:[pastSet('a','one',x,{person:'Example B'}),pastSet('b','two',x,{person:'Old name'}),pastSet('b','bad',x,{id:'no-owner'})]});
+  assert.deepEqual(send({...body,code:b}).rows.map(r=>r.person),['Old name']);
+  assert.equal(send({...body,code:b,baseTs:-1}).ok,false);
+  assert.ok(!JSON.stringify(send()).includes(a)&&!JSON.stringify(send()).includes(b));
+  const fresh=phone(send,{confirm:()=>true});
+  await pairPhone(fresh,'b',a);
+  assert.equal(fresh.S.personalLog,undefined);
+  assert.match(fresh.V.history(),/current history code/);
+  await pairPhone(fresh,'b',b);
+  assert.equal(fresh.historyFor().length,1);
+  const store=ctx.PropertiesService.getScriptProperties();
+  store.setProperty('unrelated','other');
+  ctx.resetHistoryCodes();
+  assert.equal(historyCode(book,'b'),b);
+  ui.answer='yes';ctx.resetHistoryCodes();
+  assert.notEqual(historyCode(book,'b'),b);
+  assert.equal(store.getProperty('unrelated'),'other');
+  assert.equal(send({...body,code:b}).historyDenied,true);
+  await fresh.minute();
+  assert.equal(fresh.S.personalLog,undefined);
+  assert.equal(fresh.historyFor().length,0);
+});
+
+test('Personal Log merges local and remote copies by row ID and keeps new sessions on the same date separate',async()=>{
+  const book=await weightCrew(),{host,send,tabs,x}=book;
+  const s=beginHybrid(host,0,2);
+  logReps(host,'a',[8]);logReps(host,'b',[7]);
+  await host.A.finish();
+  const source=JSON.stringify(host.S.history);
+  await pairPhone(host,'b',historyCode(book,'b'));
+  assert.equal(host.historyFor().length,1);
+  assert.equal(host.historyFor()[0].rows.length,1);
+  assert.match(host.V.history(),/retryWeek/);
+  assert.doesNotMatch(host.V.history(),/Example A/);
+  assert.equal(host.S.history[0].rows.length,2);
+  const ts=send().ts;
+  send({action:'logV2',rows:[pastSet('b','again',x,{date:s.date})]});
+  assert.equal(send().ts,ts);
+  await host.minute();await host.minute();
+  assert.equal(host.historyFor().length,2);
+  assert.equal(host.historyFor()[0].id,'again');
+  assert.equal(host.lastResult({id:x},'b').sets[0][0],87.5);
+  assert.equal(host.S.personalLog.rows.length,2);
+  assert.equal(JSON.stringify(host.S.history),source);
+  host.A.phoneLifter({id:''});
+  assert.equal(host.S.personalLog,undefined);
+  assert.equal(host.historyFor(),host.S.history);
+  assert.match(host.V.history(),/Example A/);
+  assert.equal(tabs.Log.getLastRow(),4);
+});
+
+test('Personal history pages through other lifters, preserves a date and 10 sets, and retries interrupted reads atomically',async()=>{
+  const book=await weightCrew(),{send,tabs,x}=book;
+  const queries=[];
+  let fail=false;
+  const p=phone(d=>{
+    if(d?.action==='historyV1'){
+      queries.push(d.after);
+      if(fail&&d.after===500)throw Error('offline');
+    }
+    return send(d);
+  },{confirm:()=>true});
+  const many=Array.from({length:500},(_,i)=>pastSet('a','other'+i,x));
+  const extra=pastSet('c','later',x,{sets:[0,1,2,3,4,5,6,7,8,9]});
+  send({action:'logV2',rows:[...many,extra]});
+  tabs.Log.rows[501][1]=new Date('2026-03-05T15:37:00Z');
+  await pairPhone(p,'c',historyCode(book,'c'));
+  assert.deepEqual(queries,[0,500]);
+  assert.equal(p.historyFor()[0].date,'2026-03-05');
+  assert.equal(p.historyFor()[0].rows[0].sets.length,10);
+  send({action:'logV2',rows:[pastSet('c','late',x)]});
+  await p.minute();assert.equal(queries.at(-1),501);
+  assert.equal(p.historyFor().length,2);
+  tabs.Log.rows[501][5]=77;
+  fail=true;await p.sync(true);
+  assert.match(p.V.history(),/Could not refresh history/);
+  assert.equal(p.historyFor()[0].rows[0].weight,87.5);
+  fail=false;await p.sync(true);
+  assert.equal(p.historyFor()[0].rows[0].weight,77);
+  assert.equal(p.U.logNotice,'');
+  tabs.Log.rows.pop();
+  await p.minute();
+  assert.equal(p.historyFor().length,1);
+  assert.equal(p.S.personalLog.after,501);
+});
+
+test('Personal history cannot follow a new phone owner or connection, or change an active workout',async()=>{
+  const book=await weightCrew(),{send,x}=book;
+  send({action:'logV2',rows:[pastSet('b','first',x)]});
+  let intervene,requests=0;
+  const p=phone(d=>{
+    if(d?.action==='historyV1'){
+      requests++;intervene?.();
+    }
+    return send(d);
+  },{confirm:()=>true});
+  const code=historyCode(book,'b');
+  intervene=()=>p.A.phoneLifter({id:'c'});
+  await pairPhone(p,'b',code);
+  assert.equal(p.S.personalLog,undefined);assert.equal(p.S.phoneLifter,'c');
+  intervene=null;
+  await pairPhone(p,'b',code);assert.equal(requests,2);
+  p.U.present=['b'];p.U.week=2;p.U.workout=p.gWorkouts()[0].id;p.A.start();
+  logReps(p,'b',[8]);
+  const active=JSON.stringify(p.S.session);
+  await p.sync(true);
+  assert.equal(JSON.stringify(p.S.session),active);assert.equal(requests,2);
+  await p.A.finish();
+  const original=JSON.stringify(p.S.history);
+  intervene=()=>p.document.change({target:{value:'mock/ABC123/exec',dataset:{url:'',bind:'settings.syncUrl'}}});
+  await p.sync(true);
+  assert.equal(p.S.personalLog,undefined);
+  assert.equal(JSON.stringify(p.S.history),original);
+  const count=requests;await p.sync(true);assert.equal(requests,count);
+  assert.ok(!JSON.stringify(p.S).includes(code));
+});
+
+test('Personal Log stays compatible with an older script and never sends a history code to it',async()=>{
+  const book=await weightCrew(),requests=[];
+  let old=false;
+  const p=phone(d=>{
+    if(d)requests.push(d.action);
+    const result=book.send(d);
+    if(old)delete result.personalLog;
+    return result;
+  },{confirm:()=>true});
+  await pairPhone(p,'a',historyCode(book,'a'));
+  assert.deepEqual(requests,['historyV1']);
+  old=true;await p.minute();await p.sync(true);
+  assert.deepEqual(requests,['historyV1']);
+  assert.match(p.V.history(),/Update the existing Apps Script/);
+  p.A.forgetHistory();
+  assert.doesNotMatch(p.V.history(),/connectHistory/);
+  assert.ok(!book.tabs.Log);
+});
+
+test('Personal Log exports only the selected person and keeps private codes and downloads out of session sharing',async()=>{
+  const book=await weightCrew(),{send,host,x,ui}=book;
+  host.S.people[2].name='<input value="bad">';
+  host.save(1);await host.sync();
+  const code=historyCode(book,'b');
+  assert.match(ui.html,/&lt;input/);
+  assert.equal((ui.html.match(/<input readonly/g)||[]).length,3);
+  assert.ok(ui.html.includes(code.match(/.{6}/g).join('-')));
+  const rows=[pastSet('a','one',x),pastSet('b','one',x,{exercise:'=1+1'}),pastSet('b','two',x,{exercise:'<img src=x>'})];
+  send({action:'logV2',rows});
+  let start,share;
+  const p=phone(d=>{if(d?.op==='start')start=d;return send(d)},{confirm:()=>true});
+  await pairPhone(p,'b',code);
+  p.S.history=[{id:'one',date:rows[0].date,name:'Push',rows:rows.slice(0,2)}];
+  p.navigator.canShare=()=>true;
+  p.navigator.share=async data=>{share=data};
+  p.A.share({id:'one'});
+  assert.match(share.text,/Example B/);assert.doesNotMatch(share.text,/Example A/);
+  p.A.csv();
+  const csv=await share.files[0].text();
+  assert.equal(csv.split('\r\n').length,3);
+  assert.match(csv,/"'=1\+1"/);
+  assert.doesNotMatch(csv,/Example A/);
+  assert.doesNotMatch(p.V.history(),/<img src=x>/);
+  p.A.report();
+  assert.ok(!csv.includes(code)&&!p.U.report.includes(code));
+  p.A.closeReport();
+  p.S.history=[];
+  p.A.pickG({id:host.grp().id});
+  beginHybrid(p);await p.A.startBar();
+  assert.ok(start&&p.S.session.link?.host);
+  assert.ok(!JSON.stringify(start).includes(code));
+  assert.equal(start.previous[0][1],null);
+  assert.equal(p.lastResult({id:x},'b').sets[0][0],87.5);
 });
